@@ -34,6 +34,15 @@ application {
     mainClass.set("com.github.naofum.jcobol.examples.cics.DemoServer")
 }
 
+distributions {
+    main {
+        contents {
+            from(file("../../LICENSE"))
+            from(file("../../THIRD-PARTY-NOTICES.md"))
+        }
+    }
+}
+
 configure<JcobolExtension> {
     programId.set("CICSDEMO")
 }

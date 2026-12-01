@@ -41,6 +41,15 @@ subprojects {
         options.release.set(17)
     }
 
+    tasks.withType<org.gradle.jvm.tasks.Jar>().configureEach {
+        from(rootProject.file("LICENSE")) {
+            into("META-INF")
+        }
+        from(rootProject.file("THIRD-PARTY-NOTICES.md")) {
+            into("META-INF")
+        }
+    }
+
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         useJUnitPlatform()
     }

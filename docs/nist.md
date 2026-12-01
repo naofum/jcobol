@@ -43,11 +43,16 @@ The selected modules exercise a broad part of the COBOL-85 batch language:
 
 ## Reproducing
 
-Fetch the suite once:
+Fetch the suite once at the revision used for the results:
 
 ```bash
-git clone --depth 1 https://github.com/z390development/nistcobol85 build/nist-suite
+git clone https://github.com/z390development/nistcobol85 build/nist-suite
+git -C build/nist-suite checkout 272a401985c66dfca4302ff9bb037def167bc5f3
 ```
+
+The commit and the expected per-module counts are recorded in
+[`tools/nist/baseline.psd1`](../tools/nist/baseline.psd1). Pinning the revision
+keeps the reported denominators stable.
 
 Build the CLI and run a module:
 
@@ -56,7 +61,8 @@ Build the CLI and run a module:
 .\tools\nist\run.ps1 -Module NC -SkipBuild
 ```
 
-On macOS / Linux, use `pwsh` for the PowerShell runner:
+The runner is PowerShell-based. CI uses Windows; on macOS / Linux, invoke it
+with `pwsh`:
 
 ```bash
 ./gradlew :jcobol-cli:installDist
@@ -75,6 +81,26 @@ Useful options:
 | `-CompileOnly` | Compile without running |
 
 Reports are written to `build/nist/<module>/report.md`.
+
+## CI
+
+The workflow [`.github/workflows/nist.yml`](../.github/workflows/nist.yml) runs all
+12 modules on a Windows runner. It can be started manually with
+`workflow_dispatch` and also runs weekly. The workflow:
+
+- checks out the pinned suite revision from `tools/nist/baseline.psd1`,
+- builds the CLI,
+- runs the 12 modules sequentially,
+- compares each module's passed/total counts with the baseline and fails on any
+  failed test or count mismatch,
+- writes `build/nist/summary.md` and uploads the module reports, summary, and
+  suite revision as the `nist-reports` artifact.
+
+Actions must be enabled for the repository. NIST is kept out of the normal
+push build because it is a long-running external suite.
+
+`tools/nist/baseline.psd1` is the source of truth for CI. If a deliberate change
+alters a module's counts, update the baseline and the table above together.
 
 ## How the runner works
 

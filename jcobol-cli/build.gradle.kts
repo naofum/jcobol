@@ -23,6 +23,15 @@ application {
     applicationName = "jcobol"
 }
 
+distributions {
+    main {
+        contents {
+            from(rootProject.file("LICENSE"))
+            from(rootProject.file("THIRD-PARTY-NOTICES.md"))
+        }
+    }
+}
+
 dependencies {
     implementation(project(":jcobol-compiler"))
     implementation(project(":jcobol-runtime"))

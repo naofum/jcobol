@@ -122,7 +122,7 @@ The NIST CCVS85 suite is used as an external conformance check. The numbers belo
 | IC | 246 / 250 | 98.4% | 22 subprograms and 1 diagnostic program excluded |
 | **Total** | **9432 / 9583** | **98.4%** | 12 modules, 0 failures |
 
-See [`docs/nist.md`](docs/nist.md) for methodology and reproduction commands.
+See [`docs/nist.md`](docs/nist.md) for methodology and reproduction commands. A scheduled/manual GitHub Actions workflow ([`.github/workflows/nist.yml`](.github/workflows/nist.yml)) runs the 12 modules on Windows and uploads the reports.
 
 ## Documentation
 
@@ -237,4 +237,4 @@ tools/gnucobol/        GnuCOBOL differential test runner
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

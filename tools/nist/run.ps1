@@ -35,20 +35,24 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
-$root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$suite = Join-Path $root "build\nist-suite\src"
+$root = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, "..", ".."))
+$suite = [IO.Path]::Combine($root, "build", "nist-suite", "src")
 if (-not (Test-Path $suite)) {
     throw "NIST suite not found: $suite. See the comment at the top of this script."
 }
-$work = Join-Path $root "build\nist\$Module"
-$jcobol = Join-Path $root "jcobol-cli\build\install\jcobol\bin\jcobol.bat"
-$classpath = (Get-ChildItem (Join-Path $root "jcobol-cli\build\install\jcobol\lib") -Filter *.jar |
-        ForEach-Object { $_.FullName }) -join ";"
+$work = [IO.Path]::Combine($root, "build", "nist", $Module)
+$classpathDir = [IO.Path]::Combine(
+    $root, "jcobol-cli", "build", "install", "jcobol", "lib")
+$classpath = (Get-ChildItem $classpathDir -Filter *.jar |
+        ForEach-Object { $_.FullName }) -join [IO.Path]::PathSeparator
 
 if (-not $SkipBuild) {
     Push-Location $root
     try {
-        & .\gradlew.bat :jcobol-cli:installDist --console=plain -q
+        $isWindows = [IO.Path]::DirectorySeparatorChar -eq '\'
+        $gradlewName = if ($isWindows) { "gradlew.bat" } else { "gradlew" }
+        $gradlew = Join-Path $root $gradlewName
+        & $gradlew :jcobol-cli:installDist --console=plain -q
         if ($LASTEXITCODE -ne 0) { throw "installDist failed" }
     } finally {
         Pop-Location
@@ -359,7 +363,9 @@ foreach ($program in $programs) {
     if ($timedOut) {
         try {
             $process.Kill()
-            & taskkill /PID $process.Id /T /F 2>$null | Out-Null
+            if (Get-Command taskkill -ErrorAction SilentlyContinue) {
+                & taskkill /PID $process.Id /T /F 2>$null | Out-Null
+            }
             $process.WaitForExit(5000) | Out-Null
         } catch {
         }
