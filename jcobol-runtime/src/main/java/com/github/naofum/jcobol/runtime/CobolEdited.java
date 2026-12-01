@@ -416,7 +416,8 @@ public final class CobolEdited {
         return integerDigits <= capacity;
     }
 
-    public static BigDecimal parse(String text, Picture picture) {        Objects.requireNonNull(text, "text");
+    public static BigDecimal parse(String text, Picture picture) {
+        Objects.requireNonNull(text, "text");
         Objects.requireNonNull(picture, "picture");
         if (!picture.edited()) {
             throw new IllegalArgumentException("Picture is not edited: " + picture);

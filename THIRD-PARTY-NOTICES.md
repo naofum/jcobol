@@ -16,7 +16,7 @@ informational purposes; the license shipped with each artifact is authoritative.
 | Jakarta Servlet API | 6.1.0 | EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (EPL-2.0 option) | CICS Servlet adapter |
 | Gradle Wrapper (`gradle-wrapper.jar`) | 9.8.0 | Apache-2.0 | Build wrapper |
 
-## Test and benchmark dependencies
+## Build, test, and benchmark dependencies
 
 These are not part of the normal COBOL runtime distribution, but they are used
 to build and verify the repository.
@@ -31,6 +31,7 @@ to build and verify the repository.
 | jopt-simple | 5.0.4 | MIT | JMH transitive dependency |
 | Apache Commons Math | 3.6.1 | Apache-2.0 | JMH transitive dependency |
 | Gradle TestKit / Gradle API | 9.8.0 | Apache-2.0 | Gradle plugin tests |
+| Checkstyle | 14.5.0 | LGPL-2.1-or-later | Java style checks |
 
 ## External test suites and tools
 
@@ -64,4 +65,5 @@ not vendored or redistributed by this repository.
 - JUnit 5: <https://junit.org/junit5/>
 - AssertJ: <https://assertj.github.io/doc/>
 - JMH: <https://github.com/openjdk/jmh/blob/master/LICENSE>
+- Checkstyle: <https://github.com/checkstyle/checkstyle/blob/master/LICENSE>
 - Gradle: <https://gradle.org/license/>

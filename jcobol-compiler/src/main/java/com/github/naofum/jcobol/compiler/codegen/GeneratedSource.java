@@ -17,7 +17,6 @@ package com.github.naofum.jcobol.compiler.codegen;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * The generated Java source for one COBOL program.

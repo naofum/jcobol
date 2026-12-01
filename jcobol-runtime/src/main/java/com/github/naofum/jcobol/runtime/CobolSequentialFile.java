@@ -25,7 +25,6 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -346,7 +345,8 @@ public final class CobolSequentialFile implements AutoCloseable {
     /**
      * Writes one fixed-length record, padding or truncating to the record length.
      */
-    public void write(byte[] record) {        Objects.requireNonNull(record, "record");
+    public void write(byte[] record) {
+        Objects.requireNonNull(record, "record");
         if (lineSequential) {
             writeLine(record);
             return;

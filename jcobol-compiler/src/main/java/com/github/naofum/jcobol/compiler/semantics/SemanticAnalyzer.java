@@ -724,7 +724,8 @@ public final class SemanticAnalyzer {
             List<Ast.DataItem> items,
             int itemIndex,
             Ast.DataItem item,
-            Map<String, Ast.DataItem> symbols) {        if (item.redefines() == null) {
+            Map<String, Ast.DataItem> symbols) {
+        if (item.redefines() == null) {
             return null;
         }
         Ast.DataItem target = null;
@@ -1964,7 +1965,8 @@ public final class SemanticAnalyzer {
     }
 
     private static void validateCallArgument(
-            Ast.Operand operand, Map<String, Ast.DataItem> symbols) {        if (operand instanceof Ast.Field field) {
+            Ast.Operand operand, Map<String, Ast.DataItem> symbols) {
+        if (operand instanceof Ast.Field field) {
             Ast.DataItem item = resolveField(field, symbols);
             if (item == null) {
                 throw new CompilerException("Unknown COBOL field: " + field.name());
@@ -2462,7 +2464,8 @@ public final class SemanticAnalyzer {
     }
 
     private static Ast.DataItem conditionTarget(
-            String conditionName, Map<String, Ast.DataItem> symbols) {        Ast.DataItem item = symbols.get(conditionName.toUpperCase(Locale.ROOT));
+            String conditionName, Map<String, Ast.DataItem> symbols) {
+        Ast.DataItem item = symbols.get(conditionName.toUpperCase(Locale.ROOT));
         if (item == null || item.level() != 88) {
             throw new CompilerException("Unknown condition name: " + conditionName);
         }

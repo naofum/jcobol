@@ -19,6 +19,7 @@ import com.github.naofum.jcobol.gradle.JcobolExtension
 plugins {
     java
     application
+    checkstyle
     id("com.github.naofum.jcobol")
 }
 
@@ -41,6 +42,13 @@ distributions {
             from(file("../../THIRD-PARTY-NOTICES.md"))
         }
     }
+}
+
+checkstyle {
+    toolVersion = "14.5.0"
+    configFile = file("../../config/checkstyle/checkstyle.xml")
+    configProperties = mapOf("charset" to "UTF-8")
+    maxWarnings = 0
 }
 
 configure<JcobolExtension> {

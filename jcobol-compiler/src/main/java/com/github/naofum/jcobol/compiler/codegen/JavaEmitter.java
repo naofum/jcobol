@@ -28,7 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -272,8 +271,12 @@ public final class JavaEmitter {
         source.append("    private boolean __completed;\n");
         source.append("    private int __callParameterCount;\n");
         source.append("    private boolean __reportStarted;\n");
-        source.append("    private final java.util.Map<String, SqlRuntime.Cursor> __sqlCursors = new java.util.HashMap<>();\n");
-        source.append("    private final java.util.Map<String, SqlRuntime.Dynamic> __sqlDynamic = new java.util.HashMap<>();\n");
+        source.append(
+                "    private final java.util.Map<String, SqlRuntime.Cursor> __sqlCursors = "
+                        + "new java.util.HashMap<>();\n");
+        source.append(
+                "    private final java.util.Map<String, SqlRuntime.Dynamic> __sqlDynamic = "
+                        + "new java.util.HashMap<>();\n");
         if (!program.sortFiles().isEmpty()) {
             source.append("    private CobolSort.Work __sortWork;\n");
         }
@@ -2385,7 +2388,8 @@ public final class JavaEmitter {
                         source, prefix, program, preferred, add.sources());
             }
         } else if (statement instanceof Ast.Subtract subtract) {
-            if (subtract.corresponding()) {                emitCorrespondingArithmetic(
+            if (subtract.corresponding()) {
+                emitCorrespondingArithmetic(
                         source, program, paragraphName, indent, subtract.sources().get(0),
                         subtract.targets(), true, subtract.rounded(),
                         subtract.hasOnSizeError(), subtract.onSizeError(),
@@ -4857,7 +4861,8 @@ public final class JavaEmitter {
             Ast.Call call,
             String callVariable,
             int callId,
-            String indent) {        if (call.returning() == null) {
+            String indent) {
+        if (call.returning() == null) {
             return;
         }
         String target = call.returning() instanceof Ast.IndexedField
@@ -5941,7 +5946,8 @@ public final class JavaEmitter {
     }
 
     private static boolean qualifiersMatch(
-            Ast.DataItem item, List<String> qualifiers) {        int index = 0;
+            Ast.DataItem item, List<String> qualifiers) {
+        int index = 0;
         for (Ast.DataItem parent = item.parent();
                 parent != null && index < qualifiers.size();
                 parent = parent.parent()) {
@@ -7159,7 +7165,8 @@ public final class JavaEmitter {
         return null;
     }
 
-    private String decimalExpression(Ast.Operand operand) {        if (operand instanceof Ast.ArithmeticOperand arithmetic) {
+    private String decimalExpression(Ast.Operand operand) {
+        if (operand instanceof Ast.ArithmeticOperand arithmetic) {
             return expression(arithmetic.expression());
         }
         if (operand instanceof Ast.Field field) {

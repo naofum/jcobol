@@ -16,6 +16,7 @@
 
 plugins {
     java
+    checkstyle
 }
 
 allprojects {
@@ -29,11 +30,19 @@ allprojects {
 
 subprojects {
     apply(plugin = "java-library")
+    apply(plugin = "checkstyle")
 
     extensions.configure<org.gradle.api.plugins.JavaPluginExtension> {
         toolchain {
             languageVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(21))
         }
+    }
+
+    extensions.configure<org.gradle.api.plugins.quality.CheckstyleExtension> {
+        toolVersion = "14.5.0"
+        configFile = rootProject.file("config/checkstyle/checkstyle.xml")
+        configProperties = mapOf("charset" to "UTF-8")
+        maxWarnings = 0
     }
 
     tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {

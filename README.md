@@ -221,6 +221,7 @@ jcobol-cli/            Command-line compiler and runner
 jcobol-gradle-plugin/  Gradle integration
 jcobol-benchmarks/     JMH benchmarks
 examples/              COBOL and CICS examples
+config/checkstyle/     Checkstyle configuration
 tools/nist/            NIST test runner
 tools/gnucobol/        GnuCOBOL differential test runner
 ```
@@ -234,6 +235,12 @@ tools/gnucobol/        GnuCOBOL differential test runner
 - No multi-row fetch/rowset or exhaustive vendor-specific SQL support.
 - NIST results are not an official certification; excluded tests are documented in [`docs/nist.md`](docs/nist.md).
 - Production concerns such as distributed transactions, clustering, and a full observability stack remain future work.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and style requirements.
+Please follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report security issues
+according to [SECURITY.md](SECURITY.md).
 
 ## License
 

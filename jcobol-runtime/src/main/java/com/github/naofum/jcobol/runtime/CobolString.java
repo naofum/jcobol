@@ -634,7 +634,8 @@ public final class CobolString {
     }
 
     private static String replaceCore(
-            String source, String from, String to, ReplaceMode mode) {        return switch (mode) {
+            String source, String from, String to, ReplaceMode mode) {
+        return switch (mode) {
             case CHARACTERS -> throw new IllegalStateException(
                     "CHARACTERS is handled before replaceCore");
             case ALL -> source.replace(from, to);

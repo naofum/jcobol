@@ -6,5 +6,8 @@
 - [Compiler and Gradle tools](compiler-tools.md)
 - [Third-party notices](../THIRD-PARTY-NOTICES.md)
 - [CICS browser demo](../examples/cics/README.md)
+- [Contributing](../CONTRIBUTING.md)
+- [Security policy](../SECURITY.md)
+- [Code of conduct](../CODE_OF_CONDUCT.md)
 
 For build and project-level information, see the [main README](../README.md).
