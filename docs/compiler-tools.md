@@ -1,0 +1,142 @@
+# Compiler and Gradle Tools
+
+This guide covers the CLI compiler options and the Gradle plugin. For language-level details, see the [EXEC SQL guide](sql.md) and the [EXEC CICS guide](cics.md).
+
+## CLI
+
+Compile one COBOL source file:
+
+```bash
+./gradlew :jcobol-cli:installDist
+./jcobol-cli/build/install/jcobol/bin/jcobol compile examples/HELLO.cob \
+    -d build/hello
+```
+
+On Windows, use `jcobol.bat`.
+
+Compile and run:
+
+```bash
+./gradlew :jcobol-cli:run --args="run examples/HELLO.cob"
+```
+
+The CLI also supports subprograms and SQL configuration:
+
+```bash
+./gradlew :jcobol-cli:run --args="run \
+    --sub examples/SUBPROG.cob \
+    --sql-url jdbc:h2:mem:demo \
+    --sql-driver org.h2.Driver \
+    examples/MAIN.cob"
+```
+
+## Compiler artifacts
+
+### Source map
+
+```bash
+./gradlew :jcobol-cli:run --args="compile examples/HELLO.cob \
+    -d build/hello \
+    --source-map build/hello/HELLO.map.json"
+```
+
+The JSON source map relates generated Java lines to COBOL source files and lines. Copybook lines retain their original file information.
+
+### Listing
+
+```bash
+./gradlew :jcobol-cli:run --args="compile examples/HELLO.cob \
+    -d build/hello \
+    --listing build/hello/HELLO.lst"
+```
+
+A listing contains the program ID, source listing, data-division map, and paragraph summary. Use `--listing-format text|html` to force a format; `.html` / `.htm` extensions also select HTML automatically.
+
+### Cross-reference
+
+```bash
+./gradlew :jcobol-cli:run --args="compile examples/HELLO.cob \
+    -d build/hello \
+    --xref build/hello/HELLO.xref"
+```
+
+The cross-reference reports data-item usage (`READ` / `WRITE` / `UPDATE`), file operations, `CALL` targets, paragraph references, and copybook origins. `--xref-format text|html` selects the output format.
+
+### JSR-45 SMAP
+
+Generated class files include a `SourceDebugExtension` SMAP. IDEs that support JSR-45 can step from generated Java bytecode into the corresponding COBOL source.
+
+### Encoding
+
+`--legacy` selects the CP932 legacy data profile for runtime data items. The source text itself is read as UTF-8.
+
+## Gradle plugin
+
+The plugin lives in `jcobol-gradle-plugin`. It is not yet published to the Gradle Plugin Portal; use a composite build for now. The [CICS demo](../examples/cics/settings.gradle.kts) is a working example.
+
+```kotlin
+plugins {
+    java
+    id("com.github.naofum.jcobol")
+}
+```
+
+`compileCobol` compiles `src/main/cobol` by default and adds generated classes to the Java main source-set output. With the Java plugin, each source set gets a corresponding task:
+
+| Source set | Task | Default source directory | Default output |
+|---|---|---|---|
+| `main` | `compileCobol` | `src/main/cobol` | `build/classes/cobol` |
+| `test` | `compileTestCobol` | `src/test/cobol` | `build/classes/cobol/test` |
+| any | `compile<Name>Cobol` | `src/<name>/cobol` | `build/classes/cobol/<name>` |
+
+`cobolRun` and `cobolRun<Name>` run generated programs with the source set's runtime classpath.
+
+### Global DSL
+
+```kotlin
+import com.github.naofum.jcobol.gradle.JcobolExtension
+
+configure<JcobolExtension> {
+    programId.set("HELLO")
+    args.add("arg1")
+    environment.put("MY_ENV", "VALUE")
+    encoding.set("UTF-8")
+    legacy.set(false)
+}
+```
+
+### Per-source-set DSL
+
+```kotlin
+configure<JcobolExtension> {
+    sourceSets.getByName("test").apply {
+        sourceDirs.setFrom("cobol/test")
+        copybookDirs.setFrom("copybooks/test")
+        outputDirectory.set(layout.buildDirectory.dir("cobol-out/test"))
+        encoding.set("CP932")
+        legacy.set(true)
+        listingFile.set(layout.buildDirectory.file("reports/test.lst"))
+        xrefFile.set(layout.buildDirectory.file("reports/test.xref"))
+    }
+}
+```
+
+`sourceDirs` / `copybookDirs` use `setFrom` to replace defaults. `from` adds one or more explicit paths; once explicit paths are added, the convention default is not used.
+
+### Incremental compilation
+
+- Changed or added COBOL sources are recompiled individually.
+- Removed sources and changed `PROGRAM-ID` values have their stale classes removed.
+- Copybook content changes recompile only the sources that `COPY` the changed copybook.
+- Adding or removing a copybook rebuilds the source set, because search-order resolution may change.
+- Listings and XREF are rebuilt from per-source fragments.
+- Incremental state is stored under `build/tmp/<task>/jcobol`.
+
+No-change builds are skipped by Gradle's up-to-date checks. With `--build-cache`, generated classes can be restored from the Gradle build cache when reports are not enabled.
+
+## Limitations
+
+- The plugin is not published to the Gradle Plugin Portal yet.
+- Incremental compilation is at COBOL-source granularity; copybook changes use the dependency data recorded during the previous compilation.
+- The build cache is disabled when listing/XREF outputs are enabled, because those reports contain output paths.
+- The compiler is a COBOL-85 subset; see the main [README](../README.md) for scope.

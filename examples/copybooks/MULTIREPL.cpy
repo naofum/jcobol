@@ -1,0 +1,1 @@
+01 COPY-ITEM PIC 9(3).

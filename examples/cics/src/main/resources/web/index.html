@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JCOBOL CICS Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --ink: #172033;
+      --muted: #667085;
+      --accent: #0b6bcb;
+      --accent-dark: #084f97;
+      --line: #d9e2ef;
+      --ok: #087443;
+      --warn: #a15c00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+      background:
+        radial-gradient(circle at 15% 0%, #dbeafe 0, transparent 38%),
+        radial-gradient(circle at 90% 10%, #e0f2fe 0, transparent 32%),
+        var(--bg);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      padding: 32px 16px;
+    }
+    main {
+      width: min(820px, 100%);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      box-shadow: 0 22px 60px rgba(23, 32, 51, 0.13);
+      overflow: hidden;
+    }
+    header {
+      padding: 30px 34px 22px;
+      background: linear-gradient(135deg, #0b3d71, #0b6bcb 55%, #2b9fe6);
+      color: #fff;
+    }
+    header h1 { margin: 0 0 8px; font-size: clamp(1.5rem, 3vw, 2.1rem); }
+    header p { margin: 0; color: #dbeafe; line-height: 1.6; }
+    .content { padding: 28px 34px 34px; }
+    .badge {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: var(--ok);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    form { display: flex; gap: 12px; flex-wrap: wrap; }
+    label { width: 100%; font-size: 0.9rem; font-weight: 700; color: var(--muted); }
+    input {
+      flex: 1 1 240px;
+      min-width: 0;
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      font: inherit;
+      color: var(--ink);
+      background: #fbfdff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 4px rgba(11, 107, 203, 0.13);
+    }
+    button {
+      padding: 13px 22px;
+      border: 0;
+      border-radius: 11px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+    button:hover { background: var(--accent-dark); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .status { min-height: 1.4em; margin: 18px 0 0; color: var(--muted); font-size: 0.9rem; }
+    .status.error { color: #b42318; font-weight: 700; }
+    .result {
+      margin-top: 22px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      overflow: hidden;
+    }
+    .result-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 17px;
+      background: #f7faff;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.86rem;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .result-body { padding: 22px 17px; }
+    .greeting { margin: 0 0 6px; font-size: clamp(1.35rem, 3vw, 1.8rem); }
+    .counter { margin: 0 0 18px; color: var(--warn); font-weight: 700; }
+    .json-label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+    pre {
+      margin: 7px 0 0;
+      padding: 15px;
+      border-radius: 10px;
+      background: #101828;
+      color: #d1e9ff;
+      overflow: auto;
+      font-size: 0.83rem;
+      line-height: 1.5;
+    }
+    .note {
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: 0.86rem;
+      line-height: 1.7;
+    }
+    code { font-family: Consolas, "Courier New", monospace; }
+    @media (max-width: 560px) {
+      header, .content { padding-left: 20px; padding-right: 20px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>JCOBOL CICS Demo</h1>
+    <p>ブラウザから JSON リクエストを送り、JVM 上の COBOL プログラムを実行します。</p>
+  </header>
+  <div class="content">
+    <span class="badge">Jakarta Servlet + Jetty</span>
+    <form id="demo-form">
+      <label for="name">名前</label>
+      <input id="name" name="name" value="Alice" maxlength="20"
+             autocomplete="off" placeholder="名前を入力">
+      <button id="send" type="submit">送信</button>
+    </form>
+    <p id="status" class="status">COBOL プログラム CICSDEMO を呼び出します。</p>
+
+    <section class="result" aria-live="polite">
+      <div class="result-head">
+        <span id="task">Task: -</span>
+        <span id="duration">Duration: -</span>
+        <span id="http-status">HTTP: -</span>
+      </div>
+      <div class="result-body">
+        <p id="greeting" class="greeting">こんにちは</p>
+        <p id="counter" class="counter">このセッションでの実行回数: -</p>
+        <div class="json-label">レスポンス JSON</div>
+        <pre id="json">{}</pre>
+      </div>
+    </section>
+
+    <p class="note">
+      <code>count</code> はセッション内の TS キューに保存されます。
+      同じブラウザで送信するたびに増えます。
+      レスポンスの <code>X-CICS-Taskid</code> と
+      <code>X-CICS-Duration-Ms</code> はトレース用ヘッダです。
+    </p>
+  </div>
+</main>
+<script>
+  const form = document.getElementById('demo-form');
+  const nameInput = document.getElementById('name');
+  const sendButton = document.getElementById('send');
+  const status = document.getElementById('status');
+  const greeting = document.getElementById('greeting');
+  const counter = document.getElementById('counter');
+  const json = document.getElementById('json');
+  const task = document.getElementById('task');
+  const duration = document.getElementById('duration');
+  const httpStatus = document.getElementById('http-status');
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    sendButton.disabled = true;
+    status.classList.remove('error');
+    status.textContent = 'COBOL を実行中...';
+
+    try {
+      const response = await fetch('/cics/demo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nameInput.value || 'guest' })
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (parseError) {
+        throw new Error('JSON 以外のレスポンス: ' + text);
+      }
+
+      task.textContent = 'Task: ' + (response.headers.get('X-CICS-Taskid') || '-');
+      duration.textContent = 'Duration: '
+          + (response.headers.get('X-CICS-Duration-Ms') || '-') + ' ms';
+      httpStatus.textContent = 'HTTP: ' + response.status;
+      json.textContent = JSON.stringify(data, null, 2);
+
+      if (!response.ok) {
+        throw new Error(data.error
+            ? data.error + ': ' + (data.message || '')
+            : 'HTTP ' + response.status);
+      }
+
+      greeting.textContent = data.message || '(message なし)';
+      counter.textContent = 'このセッションでの実行回数: '
+          + (data.count !== undefined ? data.count : '-');
+      status.textContent = '完了しました。';
+    } catch (error) {
+      status.classList.add('error');
+      status.textContent = 'エラー: ' + error.message;
+      greeting.textContent = '実行に失敗しました';
+      counter.textContent = '';
+    } finally {
+      sendButton.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+/*
+ * Copyright 2026 Naofumi Fukue
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.github.naofum.jcobol.runtime;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class CobolSequentialFileTest {
+
+    @TempDir
+    Path tempDirectory;
+
+    @Test
+    void writesAndReadsFixedLengthRecords() {
+        Path path = tempDirectory.resolve("data.dat");
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 5);
+
+        file.openOutput();
+        file.write("AAAAA".getBytes(StandardCharsets.US_ASCII));
+        file.write("BBBBB".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("AAAAA");
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("BBBBB");
+        assertThat(file.read()).isNull();
+        file.close();
+    }
+
+    @Test
+    void readsPreviousFixedLengthRecords() {
+        Path path = tempDirectory.resolve("previous.dat");
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 5);
+
+        file.openOutput();
+        file.write("AAAAA".getBytes(StandardCharsets.US_ASCII));
+        file.write("BBBBB".getBytes(StandardCharsets.US_ASCII));
+        file.write("CCCCC".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("AAAAA");
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("BBBBB");
+        assertThat(new String(file.readPrevious(), StandardCharsets.US_ASCII)).isEqualTo("AAAAA");
+        assertThat(file.readPrevious()).isNull();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("BBBBB");
+        file.close();
+    }
+
+    @Test
+    void rewritesRecordsInInputOutputMode() {
+        Path path = tempDirectory.resolve("io.dat");
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 5);
+
+        file.openOutput();
+        file.write("AAAAA".getBytes(StandardCharsets.US_ASCII));
+        file.write("BBBBB".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        file.openInputOutput();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("AAAAA");
+        file.rewrite("XXXXX".getBytes(StandardCharsets.US_ASCII));
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("BBBBB");
+        file.close();
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("XXXXX");
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("BBBBB");
+        file.close();
+    }
+
+    @Test
+    void padsShortRecordsWithSpaces() {
+        Path path = tempDirectory.resolve("short.dat");
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 5);
+
+        file.openOutput();
+        file.write("AB".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.US_ASCII)).isEqualTo("AB   ");
+        file.close();
+    }
+
+    @Test
+    void writesAndReadsLineSequentialRecords() throws Exception {
+        Path path = tempDirectory.resolve("lines.txt");
+        CobolSequentialFile file = new CobolSequentialFile(
+                path.toString(), 5, true, StandardCharsets.UTF_8);
+
+        file.openOutput();
+        file.write("AB".getBytes(StandardCharsets.UTF_8));
+        file.write("CDE".getBytes(StandardCharsets.UTF_8));
+        file.close();
+
+        assertThat(Files.readString(path, StandardCharsets.UTF_8).replace("\r\n", "\n"))
+                .isEqualTo("AB\nCDE\n");
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.UTF_8)).isEqualTo("AB   ");
+        assertThat(new String(file.read(), StandardCharsets.UTF_8)).isEqualTo("CDE  ");
+        assertThat(file.read()).isNull();
+        file.close();
+    }
+
+    @Test
+    void extendsAnExistingFile() throws Exception {
+        Path path = tempDirectory.resolve("extend.dat");
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 3);
+
+        file.openOutput();
+        file.write("AAA".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        file.openExtend();
+        file.write("BBB".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+
+        assertThat(Files.readAllBytes(path)).isEqualTo("AAABBB".getBytes(StandardCharsets.US_ASCII));
+    }
+}

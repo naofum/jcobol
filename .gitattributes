@@ -1,0 +1,14 @@
+* text=auto
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.sh text eol=lf
+*.yml text eol=lf
+*.properties text eol=lf
+*.java text eol=lf
+*.kts text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.cob text eol=lf
+*.cbl text eol=lf
+*.class binary
+*.jar binary

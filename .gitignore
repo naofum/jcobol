@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+out/
+
+# Generated classes and logs
+*.class
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# JCOBOL output
+build/jcobol/
