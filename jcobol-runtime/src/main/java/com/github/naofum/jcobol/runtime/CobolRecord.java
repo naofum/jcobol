@@ -123,12 +123,27 @@ public final class CobolRecord {
 
     public CobolTableField addAlphanumericTable(
             String name, int offset, int elementLength, int occurs) {
-        return addAlphanumericTable(name, offset, elementLength, occurs, elementLength);
+        return addAlphanumericTable(
+                name, offset, elementLength, occurs, StandardCharsets.UTF_8);
+    }
+
+    public CobolTableField addAlphanumericTable(
+            String name, int offset, int elementLength, int occurs, Charset charset) {
+        return addAlphanumericTable(
+                name, offset, elementLength, occurs, elementLength, null, charset);
     }
 
     public CobolTableField addAlphanumericTable(
             String name, int offset, int elementLength, int occurs, int stride) {
-        return addAlphanumericTable(name, offset, elementLength, occurs, stride, null);
+        return addAlphanumericTable(
+                name, offset, elementLength, occurs, stride, null, StandardCharsets.UTF_8);
+    }
+
+    public CobolTableField addAlphanumericTable(
+            String name, int offset, int elementLength, int occurs, int stride,
+            Charset charset) {
+        return addAlphanumericTable(
+                name, offset, elementLength, occurs, stride, null, charset);
     }
 
     public CobolTableField addAlphanumericTable(
@@ -138,10 +153,23 @@ public final class CobolRecord {
             int occurs,
             int stride,
             IntSupplier limit) {
+        return addAlphanumericTable(
+                name, offset, elementLength, occurs, stride, limit,
+                StandardCharsets.UTF_8);
+    }
+
+    public CobolTableField addAlphanumericTable(
+            String name,
+            int offset,
+            int elementLength,
+            int occurs,
+            int stride,
+            IntSupplier limit,
+            Charset charset) {
         Picture picture = Picture.x(elementLength);
         CobolField base = new CobolField(
                 this, name, offset, elementLength, picture, Usage.DISPLAY,
-                StandardCharsets.UTF_8, null);
+                charset, null);
         return addTable(base, occurs, stride, limit);
     }
 
@@ -168,6 +196,32 @@ public final class CobolRecord {
         CobolField base = new CobolField(
                 this, name, offset, picture.byteLength(Usage.NATIONAL), picture, Usage.NATIONAL,
                 StandardCharsets.UTF_16BE, new Utf16BeNationalCodec());
+        return addTable(base, occurs, stride, limit);
+    }
+
+    public CobolTableField addNationalTableCp932(
+            String name, int offset, int charCount, int occurs) {
+        Picture picture = Picture.n(charCount);
+        return addNationalTableCp932(
+                name, offset, charCount, occurs, picture.byteLength(Usage.NATIONAL));
+    }
+
+    public CobolTableField addNationalTableCp932(
+            String name, int offset, int charCount, int occurs, int stride) {
+        return addNationalTableCp932(name, offset, charCount, occurs, stride, null);
+    }
+
+    public CobolTableField addNationalTableCp932(
+            String name,
+            int offset,
+            int charCount,
+            int occurs,
+            int stride,
+            IntSupplier limit) {
+        Picture picture = Picture.n(charCount);
+        CobolField base = new CobolField(
+                this, name, offset, picture.byteLength(Usage.NATIONAL), picture, Usage.NATIONAL,
+                Cp932FixedNationalCodec.CP932, new Cp932FixedNationalCodec());
         return addTable(base, occurs, stride, limit);
     }
 

@@ -18,7 +18,8 @@ package com.github.naofum.jcobol.encoding;
 /**
  * Approximate terminal display width used for COBOL fixed-format columns and diagnostics.
  *
- * <p>Full-width characters count as two columns; combining and control characters count as zero.
+ * <p>Full-width characters count as two columns; non-spacing combining marks, enclosing marks,
+ * format characters, and control characters count as zero. Grapheme clusters are not segmented.
  */
 public final class CharacterWidth {
 
@@ -30,6 +31,14 @@ public final class CharacterWidth {
             return 0;
         }
         if (codePoint < 32 || (codePoint >= 0x7F && codePoint < 0xA0)) {
+            return 0;
+        }
+        int type = Character.getType(codePoint);
+        if (type == Character.NON_SPACING_MARK
+                || type == Character.ENCLOSING_MARK
+                || type == Character.FORMAT
+                || type == Character.CONTROL
+                || type == Character.SURROGATE) {
             return 0;
         }
         return isWide(codePoint) ? 2 : 1;

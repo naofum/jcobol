@@ -15,6 +15,7 @@
  */
 package com.github.naofum.jcobol.runtime;
 
+import com.github.naofum.jcobol.encoding.Cp932FixedNationalCodec;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -182,6 +183,117 @@ class CobolFieldTest {
 
         assertThat(field.getString()).isEqualTo("日本語");
         assertThat(field.displayString()).isEqualTo("日本語");
+    }
+
+    @Test
+    void cp932AlphanumericTruncatesAtCharacterBoundary() {
+        CobolRecord record = new CobolRecord(3);
+        CobolField field = record.addAlphanumeric(
+                "X", 0, 3, Cp932FixedNationalCodec.CP932);
+
+        field.setString("あいう");
+
+        assertThat(record.readBytes(0, 3)).containsExactly(
+                (byte) 0x82, (byte) 0xA0, (byte) ' ');
+        assertThat(field.getString()).isEqualTo("あ ");
+    }
+
+    @Test
+    void cp932AlphanumericRejectsUnmappableCharacters() {
+        CobolRecord record = new CobolRecord(3);
+        CobolField field = record.addAlphanumeric(
+                "X", 0, 3, Cp932FixedNationalCodec.CP932);
+
+        assertThatThrownBy(() -> field.setString("\uD83D\uDE00"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("windows-31j");
+    }
+
+    @Test
+    void nationalFieldTruncatesWithoutSplittingSurrogatePair() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField field = record.addNationalUtf16Be("N", 0, 3);
+
+        field.setString("\uD83D\uDE00\uD83D\uDE00");
+
+        assertThat(field.getString()).isEqualTo("\uD83D\uDE00 ");
+        assertThat(record.readBytes(0, 6)).containsExactly(
+                (byte) 0xD8, (byte) 0x3D, (byte) 0xDE, (byte) 0x00,
+                (byte) 0x00, (byte) 0x20);
+    }
+
+    @Test
+    void nationalFieldRejectsUnpairedSurrogate() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField field = record.addNationalUtf16Be("N", 0, 3);
+
+        assertThatThrownBy(() -> field.setString("\uD83D"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("surrogate");
+    }
+
+    @Test
+    void nationalSetBytesPadsWithNationalSpaces() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField field = record.addNationalUtf16Be("N", 0, 3);
+
+        field.setBytes(new byte[] {0, 65});
+
+        assertThat(record.readBytes(0, 6)).containsExactly(
+                (byte) 0x00, (byte) 0x41, (byte) 0x00, (byte) 0x20,
+                (byte) 0x00, (byte) 0x20);
+        assertThat(field.getString()).isEqualTo("A  ");
+    }
+
+    @Test
+    void nationalJustifiedRightTruncatesAtCodePointBoundary() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField field = record.addNationalUtf16Be("N", 0, 3)
+                .asJustifiedRight();
+
+        field.setString("AB\uD83D\uDE00");
+
+        assertThat(field.getString()).isEqualTo("B\uD83D\uDE00");
+    }
+
+    @Test
+    void nationalSliceRejectsSurrogateSplit() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField field = record.addNationalUtf16Be("N", 0, 3);
+        field.setString("\uD83D\uDE00A");
+
+        assertThatThrownBy(() -> field.slice(1, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("surrogate");
+        assertThatThrownBy(() -> field.slice(2, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("surrogate");
+        assertThat(field.slice(3, 1).getString()).isEqualTo("A");
+    }
+
+    @Test
+    void cp932NationalTableUsesTwoByteSlots() {
+        CobolRecord record = new CobolRecord(8);
+        CobolTableField table = record.addNationalTableCp932("N", 0, 2, 2);
+
+        table.at(1).setString("日本");
+
+        assertThat(record.readBytes(0, 4)).containsExactly(
+                (byte) 0x93, (byte) 0xFA, (byte) 0x96, (byte) 0x7B);
+        assertThat(table.at(1).getString()).isEqualTo("日本");
+    }
+
+    @Test
+    void alphanumericTableUsesRequestedCharset() {
+        CobolRecord record = new CobolRecord(4);
+        CobolTableField table = record.addAlphanumericTable(
+                "X", 0, 2, 2, Cp932FixedNationalCodec.CP932);
+
+        table.at(1).setString("あ");
+
+        assertThat(record.readBytes(0, 2)).containsExactly(
+                (byte) 0x82, (byte) 0xA0);
+        assertThat(table.at(1).getString()).isEqualTo("あ");
     }
 
     @Test

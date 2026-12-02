@@ -43,6 +43,11 @@ public final class Cp932FixedNationalCodec implements NationalCodec {
     }
 
     @Override
+    public boolean supportsSupplementaryCodePoints() {
+        return false;
+    }
+
+    @Override
     public String decode(byte[] data, int offset, int byteLength) {
         if (byteLength % 2 != 0) {
             throw new IllegalArgumentException("CP932 fixed national fields must have an even byte length");

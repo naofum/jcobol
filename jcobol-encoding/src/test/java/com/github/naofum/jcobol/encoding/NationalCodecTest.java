@@ -18,6 +18,7 @@ package com.github.naofum.jcobol.encoding;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NationalCodecTest {
 
@@ -67,5 +68,50 @@ class NationalCodecTest {
     void displayWidthCountsFullWidthCharactersAsTwoColumns() {
         assertThat(CharacterWidth.of("ABC")).isEqualTo(3);
         assertThat(CharacterWidth.of("日本語")).isEqualTo(6);
+    }
+
+    @Test
+    void combiningMarksDoNotAddColumns() {
+        assertThat(CharacterWidth.of("か\u3099")).isEqualTo(2);
+        assertThat(CharacterWidth.of("\u3099")).isZero();
+    }
+
+    @Test
+    void formatAndSurrogateCodeUnitsDoNotAddColumns() {
+        assertThat(CharacterWidth.of("\u200D")).isZero();
+        assertThat(CharacterWidth.of("\uFE0F")).isZero();
+        assertThat(CharacterWidth.of("\uD83D")).isZero();
+        assertThat(CharacterWidth.of("\uD83D\uDE00")).isEqualTo(2);
+    }
+
+    @Test
+    void utf16BeRejectsUnpairedSurrogate() {
+        Utf16BeNationalCodec codec = new Utf16BeNationalCodec();
+        byte[] storage = new byte[4];
+
+        assertThatThrownBy(() -> codec.encode("\uD83D", storage, 0, storage.length))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("surrogate");
+    }
+
+    @Test
+    void utf16BeRoundTripsSupplementaryCharacter() {
+        Utf16BeNationalCodec codec = new Utf16BeNationalCodec();
+        byte[] storage = new byte[4];
+
+        codec.encode("\uD83D\uDE00", storage, 0, storage.length);
+
+        assertThat(codec.decode(storage, 0, storage.length))
+                .isEqualTo("\uD83D\uDE00");
+    }
+
+    @Test
+    void cp932RejectsSupplementaryCodePoints() {
+        Cp932FixedNationalCodec codec = new Cp932FixedNationalCodec();
+        byte[] storage = new byte[4];
+
+        assertThatThrownBy(() -> codec.encode("\uD83D\uDE00", storage, 0, storage.length))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Supplementary");
     }
 }

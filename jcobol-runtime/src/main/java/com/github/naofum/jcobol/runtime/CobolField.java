@@ -17,12 +17,17 @@ package com.github.naofum.jcobol.runtime;
 
 import com.github.naofum.jcobol.encoding.NationalCodec;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
@@ -220,6 +225,9 @@ public final class CobolField {
      * Used by class conditions, which must not fail on invalid numeric data.
      */
     public String rawString() {
+        if (picture.kind() == Picture.Kind.NATIONAL) {
+            return nationalCodec.decode(record.storage(), offset, length);
+        }
         int size = picture.kind() == Picture.Kind.ALPHANUMERIC ? activeLength() : length;
         return new String(record.storage(), offset, size, charset);
     }
@@ -247,9 +255,8 @@ public final class CobolField {
     public void initializeString(String value) {
         Objects.requireNonNull(value, "value");
         if (picture.kind() == Picture.Kind.NATIONAL) {
-            int characterLength = picture.characterLength();
-            String prepared = value.length() > characterLength
-                    ? value.substring(0, characterLength) : value;
+            String prepared = prepareNationalValue(
+                    value, picture.characterLength(), false);
             nationalCodec.encode(prepared, record.storage(), offset, length);
             return;
         }
@@ -318,19 +325,79 @@ public final class CobolField {
     }
 
     private void writeNational(String value) {
-        int characterLength = picture.characterLength();
-        String prepared;
-        if (justifiedRight) {
-            if (value.length() < characterLength) {
-                prepared = " ".repeat(characterLength - value.length()) + value;
-            } else {
-                prepared = value.substring(value.length() - characterLength);
-            }
-        } else {
-            prepared = value.length() > characterLength
-                    ? value.substring(0, characterLength) : value;
-        }
+        String prepared = prepareNationalValue(
+                value, picture.characterLength(), justifiedRight);
         nationalCodec.encode(prepared, record.storage(), offset, length);
+    }
+
+    /**
+     * Truncates or pads a national value in UTF-16 code units without splitting a surrogate
+     * pair. {@code maxUnits} is the COBOL character length of the field.
+     */
+    private String prepareNationalValue(String value, int maxUnits, boolean rightJustified) {
+        Objects.requireNonNull(value, "value");
+        rejectUnpairedSurrogates(value);
+        if (!nationalCodec.supportsSupplementaryCodePoints()
+                && value.codePoints().anyMatch(Character::isSupplementaryCodePoint)) {
+            throw new IllegalArgumentException(
+                    "Supplementary code points are not supported by "
+                            + nationalCodec.getClass().getSimpleName());
+        }
+        if (!rightJustified) {
+            return truncateToCodeUnits(value, maxUnits);
+        }
+        String suffix = suffixByCodeUnits(value, maxUnits);
+        return " ".repeat(maxUnits - suffix.length()) + suffix;
+    }
+
+    private static String truncateToCodeUnits(String value, int maxUnits) {
+        int units = 0;
+        int end = 0;
+        for (int index = 0; index < value.length(); ) {
+            int codePoint = value.codePointAt(index);
+            int codePointUnits = Character.charCount(codePoint);
+            if (units + codePointUnits > maxUnits) {
+                break;
+            }
+            units += codePointUnits;
+            index += codePointUnits;
+            end = index;
+        }
+        return value.substring(0, end);
+    }
+
+    private static String suffixByCodeUnits(String value, int maxUnits) {
+        int units = 0;
+        int start = value.length();
+        while (start > 0) {
+            int codePoint = value.codePointBefore(start);
+            int codePointUnits = Character.charCount(codePoint);
+            if (units + codePointUnits > maxUnits) {
+                break;
+            }
+            units += codePointUnits;
+            start -= codePointUnits;
+        }
+        return value.substring(start);
+    }
+
+    private static void rejectUnpairedSurrogates(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (Character.isHighSurrogate(character)) {
+                if (index + 1 >= value.length()
+                        || !Character.isLowSurrogate(value.charAt(index + 1))) {
+                    throw new IllegalArgumentException(
+                            "Unpaired UTF-16 surrogate in national value: U+"
+                                    + Integer.toHexString(character).toUpperCase());
+                }
+                index++;
+            } else if (Character.isLowSurrogate(character)) {
+                throw new IllegalArgumentException(
+                        "Unpaired UTF-16 surrogate in national value: U+"
+                                + Integer.toHexString(character).toUpperCase());
+            }
+        }
     }
 
     public BigDecimal getDecimal() {
@@ -550,7 +617,12 @@ public final class CobolField {
     }
 
     public void setBytes(byte[] value) {
-        Arrays.fill(record.storage(), offset, offset + length, (byte) ' ');
+        if (picture.kind() == Picture.Kind.NATIONAL) {
+            nationalCodec.encode(
+                    " ".repeat(picture.characterLength()), record.storage(), offset, length);
+        } else {
+            Arrays.fill(record.storage(), offset, offset + length, (byte) ' ');
+        }
         int copyLength = Math.min(value.length, length);
         System.arraycopy(value, 0, record.storage(), offset, copyLength);
     }
@@ -583,6 +655,10 @@ public final class CobolField {
             throw new IndexOutOfBoundsException(
                     "Reference modification is outside " + name);
         }
+        if (picture.kind() == Picture.Kind.NATIONAL
+                && charset.equals(StandardCharsets.UTF_16BE)) {
+            validateNationalSlice(byteStart, byteLength);
+        }
         return new CobolField(
                 record,
                 name,
@@ -598,6 +674,41 @@ public final class CobolField {
         int characters = picture.kind() == Picture.Kind.NATIONAL
                 ? this.length / 2 : this.length;
         return slice(start, characters - start + 1);
+    }
+
+    private void validateNationalSlice(int byteStart, int byteLength) {
+        int end = byteStart + byteLength;
+        if (byteStart > 0
+                && isLowSurrogateUnit(byteStart)
+                && isHighSurrogateUnit(byteStart - 2)) {
+            throw new IllegalArgumentException(
+                    "Reference modification splits a UTF-16 surrogate pair in " + name);
+        }
+        if (end < length
+                && isHighSurrogateUnit(end - 2)
+                && isLowSurrogateUnit(end)) {
+            throw new IllegalArgumentException(
+                    "Reference modification splits a UTF-16 surrogate pair in " + name);
+        }
+    }
+
+    private boolean isHighSurrogateUnit(int relativeOffset) {
+        int unit = surrogateUnitAt(relativeOffset);
+        return unit >= 0xD800 && unit <= 0xDBFF;
+    }
+
+    private boolean isLowSurrogateUnit(int relativeOffset) {
+        int unit = surrogateUnitAt(relativeOffset);
+        return unit >= 0xDC00 && unit <= 0xDFFF;
+    }
+
+    private int surrogateUnitAt(int relativeOffset) {
+        if (relativeOffset < 0 || relativeOffset + 1 >= length) {
+            return -1;
+        }
+        int absolute = offset + relativeOffset;
+        return ((record.storage()[absolute] & 0xFF) << 8)
+                | (record.storage()[absolute + 1] & 0xFF);
     }
 
     public void setFrom(CobolField other) {
@@ -895,14 +1006,20 @@ public final class CobolField {
         int bytes = 0;
         while (start > 0) {
             int codePoint = value.codePointBefore(start);
-            byte[] encoded = new String(Character.toChars(codePoint)).getBytes(charset);
+            byte[] encoded = encodeCodePoint(codePoint);
             if (bytes + encoded.length > limit) {
                 break;
             }
             bytes += encoded.length;
             start -= Character.charCount(codePoint);
         }
-        return value.substring(start).getBytes(charset);
+        ByteArrayOutputStream result = new ByteArrayOutputStream(bytes);
+        for (int index = start; index < value.length(); ) {
+            int codePoint = value.codePointAt(index);
+            result.writeBytes(encodeCodePoint(codePoint));
+            index += Character.charCount(codePoint);
+        }
+        return result.toByteArray();
     }
 
     private void writeEdited(BigDecimal value, RoundingMode roundingMode) {
@@ -935,26 +1052,49 @@ public final class CobolField {
     }
 
     private byte[] encodeAtCharacterBoundary(String value, int maxBytes) {
-        if (charset.equals(StandardCharsets.US_ASCII) || charset.equals(StandardCharsets.UTF_8)) {
-            java.io.ByteArrayOutputStream accepted = new java.io.ByteArrayOutputStream();
-            for (int i = 0; i < value.length(); ) {
-                int codePoint = value.codePointAt(i);
-                byte[] bytes = codePoint == 0xFFFD
-                        ? new byte[] {(byte) 0xFF}
-                        : new String(Character.toChars(codePoint)).getBytes(charset);
-                if (accepted.size() + bytes.length > maxBytes) {
-                    break;
-                }
-                accepted.writeBytes(bytes);
-                i += Character.charCount(codePoint);
+        ByteArrayOutputStream accepted = new ByteArrayOutputStream(
+                Math.min(maxBytes, value.length()));
+        for (int index = 0; index < value.length(); ) {
+            int codePoint = value.codePointAt(index);
+            byte[] bytes = encodeCodePoint(codePoint);
+            if (accepted.size() + bytes.length > maxBytes) {
+                break;
             }
-            return accepted.toByteArray();
+            accepted.writeBytes(bytes);
+            index += Character.charCount(codePoint);
         }
-        byte[] encoded = value.getBytes(charset);
-        if (encoded.length <= maxBytes) {
-            return encoded;
+        return accepted.toByteArray();
+    }
+
+    private byte[] encodeCodePoint(int codePoint) {
+        if (codePoint < 0 || codePoint > Character.MAX_CODE_POINT
+                || (codePoint >= Character.MIN_SURROGATE
+                        && codePoint <= Character.MAX_SURROGATE)) {
+            throw new IllegalArgumentException(
+                    "Invalid Unicode code point: U+"
+                            + Integer.toHexString(codePoint).toUpperCase());
         }
-        return Arrays.copyOf(encoded, maxBytes);
+        if (codePoint == 0xFFFD
+                && (charset.equals(StandardCharsets.US_ASCII)
+                        || charset.equals(StandardCharsets.UTF_8))) {
+            // HIGH-VALUE is represented as an invalid 0xFF byte by the runtime.
+            return new byte[] {(byte) 0xFF};
+        }
+        CharsetEncoder encoder = charset.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            ByteBuffer buffer = encoder.encode(
+                    CharBuffer.wrap(Character.toChars(codePoint)));
+            byte[] result = new byte[buffer.remaining()];
+            buffer.get(result);
+            return result;
+        } catch (CharacterCodingException e) {
+            throw new IllegalArgumentException(
+                    "Character cannot be encoded as " + charset.name() + ": U+"
+                            + Integer.toHexString(codePoint).toUpperCase(),
+                    e);
+        }
     }
 
     private String formatNumeric() {

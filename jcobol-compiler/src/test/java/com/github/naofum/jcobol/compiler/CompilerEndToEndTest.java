@@ -6380,6 +6380,39 @@ class CompilerEndToEndTest {
     }
 
     @Test
+    void acceptsJapaneseInputWithoutSplittingSurrogatePairs() throws Exception {
+        Path source = tempDirectory.resolve("ACCEPTJP.cob");
+        Files.writeString(source, """
+                IDENTIFICATION DIVISION.
+                PROGRAM-ID. ACCEPTJP.
+                DATA DIVISION.
+                WORKING-STORAGE SECTION.
+                01 WS-TEXT PIC X(6).
+                01 WS-NAT PIC N(3).
+                PROCEDURE DIVISION.
+                MAIN.
+                    ACCEPT WS-TEXT FROM CONSOLE.
+                    ACCEPT WS-NAT FROM CONSOLE.
+                    DISPLAY "T=" WS-TEXT.
+                    DISPLAY "N=" WS-NAT.
+                    STOP RUN.
+                """, StandardCharsets.UTF_8);
+
+        CompilationResult result = new JcobolCompiler().compile(
+                source, tempDirectory.resolve("out-accept-jp"));
+
+        CobolRuntime.setIn(new ByteArrayInputStream(
+                "あいう\n😀😀\n".getBytes(StandardCharsets.UTF_8)));
+        try {
+            assertThat(run(result)).isEqualTo(
+                    "T=あい\n"
+                            + "N=😀 \n");
+        } finally {
+            CobolRuntime.resetIn();
+        }
+    }
+
+    @Test
     void supportsMultiplyDivideAndGiving() throws Exception {
         Path source = tempDirectory.resolve("ARITH2.cob");
         Files.writeString(source, """
@@ -9075,6 +9108,40 @@ class CompilerEndToEndTest {
         assertThat(run(result)).isEqualTo(
                 "FOUND語X\n"
                         + "N1=日本\n");
+    }
+
+    @Test
+    void legacyTablesUseCp932Codecs() throws Exception {
+        Path source = tempDirectory.resolve("LEGACYTABLE.cob");
+        Files.writeString(source, """
+                IDENTIFICATION DIVISION.
+                PROGRAM-ID. LEGACYTABLE.
+                DATA DIVISION.
+                WORKING-STORAGE SECTION.
+                01 WS-X.
+                   05 WS-XT PIC X(2) OCCURS 2 TIMES.
+                01 WS-N.
+                   05 WS-NT PIC N(2) OCCURS 2 TIMES.
+                PROCEDURE DIVISION.
+                MAIN.
+                    MOVE "あ" TO WS-XT(1).
+                    MOVE "日本" TO WS-NT(1).
+                    DISPLAY "X=" WS-XT(1).
+                    DISPLAY "N=" WS-NT(1).
+                    STOP RUN.
+                """, StandardCharsets.UTF_8);
+
+        CompilationResult result = new JcobolCompiler().compile(
+                source, tempDirectory.resolve("out-legacy-table"),
+                EncodingContext.legacyCp932());
+
+        String generated = Files.readString(
+                result.generatedJava(), StandardCharsets.UTF_8);
+        assertThat(generated).contains("addNationalTableCp932");
+        assertThat(generated).contains("windows-31j");
+        assertThat(run(result)).isEqualTo(
+                "X=あ\n"
+                        + "N=日本\n");
     }
 
     @Test

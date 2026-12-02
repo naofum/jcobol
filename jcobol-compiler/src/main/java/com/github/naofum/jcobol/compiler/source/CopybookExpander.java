@@ -331,6 +331,9 @@ public final class CopybookExpander {
         List<SourceLine> lines;
         try {
             String content = Files.readString(copybook, StandardCharsets.UTF_8);
+            if (!content.isEmpty() && content.charAt(0) == '\uFEFF') {
+                content = content.substring(1);
+            }
             String leading = content.stripLeading().toUpperCase(Locale.ROOT);
             if (fixedFormat && !leading.startsWith(">>SOURCE FORMAT")) {
                 content = ">>SOURCE FORMAT FIXED\n" + content;

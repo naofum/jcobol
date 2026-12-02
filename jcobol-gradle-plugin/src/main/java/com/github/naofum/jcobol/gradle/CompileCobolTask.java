@@ -420,8 +420,13 @@ public abstract class CompileCobolTask extends DefaultTask {
 
     private EncodingContext encodingContext() {
         String encoding = getEncoding().getOrElse("UTF-8");
+        String normalized = encoding.toUpperCase(Locale.ROOT)
+                .replace("-", "")
+                .replace("_", "");
         boolean legacy = getLegacy().getOrElse(false)
-                || encoding.toUpperCase(Locale.ROOT).equals("CP932");
+                || normalized.equals("CP932")
+                || normalized.equals("MS932")
+                || normalized.equals("WINDOWS31J");
         return legacy
                 ? EncodingContext.legacyCp932()
                 : EncodingContext.modernUtf8();

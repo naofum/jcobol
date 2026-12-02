@@ -115,4 +115,33 @@ class SourceReaderTest {
         assertThat(lines).anySatisfy(line ->
                 assertThat(line.text()).isEqualTo("MOVE \"AB\" TO A; MOVE \"CD\" TO B."));
     }
+
+    @Test
+    void stripsUtf8Bom() {
+        String source = "\uFEFFIDENTIFICATION DIVISION.\n"
+                + "PROGRAM-ID. BOM.\n";
+
+        List<SourceLine> lines = new SourceReader().read(source);
+
+        assertThat(lines.get(0).text()).isEqualTo("IDENTIFICATION DIVISION.");
+        assertThat(lines.get(1).text()).isEqualTo("PROGRAM-ID. BOM.");
+    }
+
+    @Test
+    void fixedFormatCountsFullWidthCharactersAsTwoColumns() {
+        String source = String.join("\n",
+                ">>SOURCE FORMAT FIXED",
+                "000100 IDENTIFICATION DIVISION.",
+                "000200 PROGRAM-ID. WIDTH.",
+                "000300 DATA DIVISION.",
+                "000400 WORKING-STORAGE SECTION.",
+                "000500 01 あ PIC X(2).",
+                "000600 PROCEDURE DIVISION.",
+                "000700     STOP RUN.");
+
+        List<SourceLine> lines = new SourceReader().read(source);
+
+        assertThat(lines).anySatisfy(line ->
+                assertThat(line.text()).isEqualTo("01 あ PIC X(2)."));
+    }
 }

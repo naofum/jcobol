@@ -46,7 +46,7 @@ public final class SourceReader {
 
     public List<SourceLine> read(Path path) {
         try {
-            String content = Files.readString(path, StandardCharsets.UTF_8);
+            String content = stripBom(Files.readString(path, StandardCharsets.UTF_8));
             List<SourceLine> lines = read(content);
             String sourceFile = path.toString();
             lines = lines.stream()
@@ -64,6 +64,7 @@ public final class SourceReader {
     }
 
     public List<SourceLine> read(String source) {
+        source = stripBom(source);
         String[] rawLines = source.split("\\R", -1);
         List<SourceLine> result = new ArrayList<>();
         boolean fixed = false;
@@ -177,19 +178,25 @@ public final class SourceReader {
         return new FixedParts(indicator, area.toString());
     }
 
+    private static String stripBom(String text) {
+        return !text.isEmpty() && text.charAt(0) == '\uFEFF'
+                ? text.substring(1) : text;
+    }
+
     private static String expandTabs(String line) {
         StringBuilder result = new StringBuilder();
         int column = 0;
-        for (int i = 0; i < line.length(); i++) {
-            char character = line.charAt(i);
-            if (character == '\t') {
+        for (int index = 0; index < line.length(); ) {
+            int codePoint = line.codePointAt(index);
+            if (codePoint == '\t') {
                 int spaces = 8 - (column % 8);
                 result.append(" ".repeat(spaces));
                 column += spaces;
             } else {
-                result.append(character);
-                column++;
+                result.appendCodePoint(codePoint);
+                column += CharacterWidth.of(codePoint);
             }
+            index += Character.charCount(codePoint);
         }
         return result.toString();
     }

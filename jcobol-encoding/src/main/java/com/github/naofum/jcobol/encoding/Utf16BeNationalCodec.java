@@ -52,6 +52,12 @@ public final class Utf16BeNationalCodec implements NationalCodec {
         int units = 0;
         for (int i = 0; i < value.length(); ) {
             int codePoint = value.codePointAt(i);
+            if (codePoint >= Character.MIN_SURROGATE
+                    && codePoint <= Character.MAX_SURROGATE) {
+                throw new IllegalArgumentException(
+                        "Unpaired UTF-16 surrogate in national value: U+"
+                                + Integer.toHexString(codePoint).toUpperCase());
+            }
             int codePointUnits = Character.charCount(codePoint);
             if (units + codePointUnits > maxUnits) {
                 break;

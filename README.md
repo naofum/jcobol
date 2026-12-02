@@ -19,6 +19,8 @@ The project is aimed at practical migration of batch and CICS-style workloads, n
 | Tooling | CLI, Gradle plugin, incremental builds, build cache, source maps, JSR-45 SMAP, text/HTML listings, cross-references |
 | Verification | NIST COBOL85 subset tests, GnuCOBOL differential tests, JMH benchmarks |
 
+Japanese text follows byte-oriented `PIC X` and UTF-16 code-unit `PIC N` rules. See [Japanese text and encoding](docs/japanese-encoding.md) for details and limitations.
+
 ## What it looks like
 
 Embedded SQL:
@@ -130,6 +132,7 @@ See [`docs/nist.md`](docs/nist.md) for methodology and reproduction commands. A 
 - [EXEC CICS JSON profile guide](docs/cics.md)
 - [NIST COBOL85 results](docs/nist.md)
 - [Compiler and Gradle tools](docs/compiler-tools.md)
+- [Japanese text and encoding](docs/japanese-encoding.md)
 - [CICS browser demo](examples/cics/README.md)
 
 ## Build and test

@@ -92,10 +92,8 @@ public final class CobolTerminal {
     public static void accept(CobolField field, AcceptSource source) {
         String value = switch (source) {
             case LINE -> {
-                int count = field.picture().kind() == Picture.Kind.NATIONAL
-                        ? field.picture().characterLength() : field.length();
-                String line = CobolRuntime.readCharacters(count);
-                yield line;
+                String line = CobolRuntime.readLine();
+                yield line == null ? "" : line;
             }
             case DATE -> LocalDate.now().format(DATE_FORMAT);
             case TIME -> LocalTime.now().format(TIME_FORMAT);

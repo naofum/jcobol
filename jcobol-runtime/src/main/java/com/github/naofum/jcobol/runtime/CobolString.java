@@ -77,7 +77,7 @@ public final class CobolString {
         while (result.length() < length) {
             result.append(pattern);
         }
-        return result.substring(0, length);
+        return truncateToCodeUnits(result.toString(), length);
     }
 
     public static String substitute(String source, String... replacements) {
@@ -145,19 +145,36 @@ public final class CobolString {
         }
         StringBuilder result = new StringBuilder(current);
         int copied = 0;
-        while (copied < value.length() && start + copied < capacity) {
-            if (start + copied < result.length()) {
-                result.setCharAt(start + copied, value.charAt(copied));
-            } else {
-                result.append(value.charAt(copied));
+        int index = 0;
+        while (index < value.length() && start + copied < capacity) {
+            int codePoint = value.codePointAt(index);
+            if (codePoint >= Character.MIN_SURROGATE
+                    && codePoint <= Character.MAX_SURROGATE) {
+                throw new IllegalArgumentException(
+                        "Unpaired UTF-16 surrogate in STRING source: U+"
+                                + Integer.toHexString(codePoint).toUpperCase());
             }
-            copied++;
+            int units = Character.charCount(codePoint);
+            if (start + copied + units > capacity) {
+                break;
+            }
+            int targetPosition = start + copied;
+            while (result.length() < targetPosition + units) {
+                result.append(' ');
+            }
+            replaceCodePointRange(
+                    result,
+                    targetPosition,
+                    targetPosition + units,
+                    new String(Character.toChars(codePoint)));
+            copied += units;
+            index += units;
         }
         target.setString(result.toString());
         if (pointer != null) {
             pointer.setLong(Math.min(start + copied + 1L, capacity + 1L));
         }
-        return copied < value.length();
+        return index < value.length();
     }
 
     public record Target(CobolField value, CobolField delimiter, CobolField count) {
@@ -289,6 +306,11 @@ public final class CobolString {
             Target target = targets[index];
             int length = target.value().picture().characterLength();
             int end = Math.min(cursor + length, source.length());
+            if (end > cursor && end < source.length()
+                    && Character.isHighSurrogate(source.charAt(end - 1))
+                    && Character.isLowSurrogate(source.charAt(end))) {
+                end--;
+            }
             String piece = source.substring(cursor, end);
             target.value().setString(piece);
             if (target.delimiter() != null) {
@@ -663,5 +685,38 @@ public final class CobolString {
                         + to.repeat((source.length() - end) / from.length());
             }
         };
+    }
+
+    private static void replaceCodePointRange(
+            StringBuilder result, int start, int end, String replacement) {
+        int from = start;
+        if (from > 0 && from < result.length()
+                && Character.isLowSurrogate(result.charAt(from))
+                && Character.isHighSurrogate(result.charAt(from - 1))) {
+            from--;
+        }
+        int to = end;
+        if (to > from && to < result.length()
+                && Character.isHighSurrogate(result.charAt(to - 1))
+                && Character.isLowSurrogate(result.charAt(to))) {
+            to++;
+        }
+        result.replace(from, to, replacement);
+    }
+
+    private static String truncateToCodeUnits(String value, int maxUnits) {
+        int units = 0;
+        int end = 0;
+        for (int index = 0; index < value.length(); ) {
+            int codePoint = value.codePointAt(index);
+            int codePointUnits = Character.charCount(codePoint);
+            if (units + codePointUnits > maxUnits) {
+                break;
+            }
+            units += codePointUnits;
+            index += codePointUnits;
+            end = index;
+        }
+        return value.substring(0, end);
     }
 }

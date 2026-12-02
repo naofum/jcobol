@@ -6472,7 +6472,8 @@ public final class JavaEmitter {
                     expression = "record.addAlphanumericTable("
                             + quote(recordFieldName(item)) + ", "
                             + offsetExpression(item) + ", " + item.length() + ", " + occurs
-                            + ", " + stride + limitArgument + ")";
+                            + ", " + stride + limitArgument + ", "
+                            + charsetExpression(encodingContext) + ")";
                 }
             }
             String activeLength = activeLengthExpression(item);
@@ -6536,11 +6537,19 @@ public final class JavaEmitter {
             return switch (picture.kind()) {
                 case ALPHANUMERIC -> "record.addAlphanumericTable(" + name + ", "
                         + offsetExpression(item) + ", " + item.length() + ", " + occurs
-                        + ", " + stride + limitArgument + ")"
+                        + ", " + stride + limitArgument + ", "
+                        + charsetExpression(encodingContext) + ")"
                         + (item.justifiedRight() ? ".asJustifiedRight()" : "");
-                case NATIONAL -> "record.addNationalTableUtf16Be(" + name + ", "
-                        + offsetExpression(item) + ", " + picture.characterLength() + ", "
-                        + occurs + ", " + stride + limitArgument + ")"
+                case NATIONAL -> (encodingContext.nationalCodec()
+                        instanceof Cp932FixedNationalCodec
+                        ? "record.addNationalTableCp932(" + name + ", "
+                                + offsetExpression(item) + ", "
+                                + picture.characterLength() + ", " + occurs + ", "
+                                + stride + limitArgument + ")"
+                        : "record.addNationalTableUtf16Be(" + name + ", "
+                                + offsetExpression(item) + ", "
+                                + picture.characterLength() + ", " + occurs + ", "
+                                + stride + limitArgument + ")")
                         + (item.justifiedRight() ? ".asJustifiedRight()" : "");
                 case NUMERIC -> {
                     String signArgument = picture.signPosition()

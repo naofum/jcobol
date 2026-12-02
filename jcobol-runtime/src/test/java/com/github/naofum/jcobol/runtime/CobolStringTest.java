@@ -60,6 +60,36 @@ class CobolStringTest {
     }
 
     @Test
+    void stringIntoDoesNotSplitSurrogatePair() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField target = record.addNationalUtf16Be("T", 0, 3);
+
+        assertThat(CobolString.stringInto(target, null, "\uD83D\uDE00\uD83D\uDE00"))
+                .isTrue();
+        assertThat(target.getString()).isEqualTo("\uD83D\uDE00 ");
+    }
+
+    @Test
+    void stringIntoReplacesWholeTargetSurrogatePair() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField target = record.addNationalUtf16Be("T", 0, 3);
+        target.setString("\uD83D\uDE00A");
+
+        assertThat(CobolString.stringInto(target, null, "B")).isFalse();
+        assertThat(target.getString()).isEqualTo("BA ");
+    }
+
+    @Test
+    void fillDoesNotSplitSurrogatePair() {
+        CobolRecord record = new CobolRecord(6);
+        CobolField target = record.addNationalUtf16Be("T", 0, 3);
+
+        target.setString(CobolString.fill(target, "\uD83D\uDE00"));
+
+        assertThat(target.getString()).isEqualTo("\uD83D\uDE00 ");
+    }
+
+    @Test
     void unstringSplitsIntoTargets() {
         CobolRecord record = new CobolRecord(3);
         CobolField first = record.addAlphanumeric("A", 0, 1);

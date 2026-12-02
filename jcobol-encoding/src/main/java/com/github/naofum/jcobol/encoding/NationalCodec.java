@@ -26,6 +26,13 @@ public interface NationalCodec {
     int byteLength(int charCount);
 
     /**
+     * Returns whether this codec can represent supplementary Unicode code points.
+     */
+    default boolean supportsSupplementaryCodePoints() {
+        return true;
+    }
+
+    /**
      * Decodes a fixed-length national field.
      */
     String decode(byte[] data, int offset, int byteLength);
