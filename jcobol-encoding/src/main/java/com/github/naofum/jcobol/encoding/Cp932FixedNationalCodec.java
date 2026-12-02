@@ -83,7 +83,7 @@ public final class Cp932FixedNationalCodec implements NationalCodec {
         for (int i = 0; i < value.length() && slot + 1 < end; ) {
             int codePoint = value.codePointAt(i);
             if (Character.isSupplementaryCodePoint(codePoint)) {
-                throw new IllegalArgumentException(
+                throw new CharacterConversionException(
                         "Supplementary code points are not supported by the CP932 national codec: U+"
                                 + Integer.toHexString(codePoint).toUpperCase());
             }
@@ -124,7 +124,7 @@ public final class Cp932FixedNationalCodec implements NationalCodec {
             buffer.get(result);
             return result;
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException(
+            throw new CharacterConversionException(
                     "Character cannot be encoded as CP932: U+"
                             + Integer.toHexString(codePoint).toUpperCase(),
                     e);

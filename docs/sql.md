@@ -237,6 +237,14 @@ EXEC SQL SET :WS-USER = USER END-EXEC.
 | `h2` | H2 / generic mapping (driver error code fallback) |
 | `auto` | Infer from the JDBC URL |
 
+### Host variable conversion errors
+
+If a fetched character value cannot be stored in its host variable (for example an emoji
+fetched into a CP932 `PIC X`), that host variable is left unchanged (host variables earlier in
+the `INTO` list may already be set) and the statement reports
+SQLCODE `-330` (Oracle dialect: `-12704`) with SQLSTATE `22021`. `WHENEVER SQLERROR` applies.
+See [Japanese text and encoding](japanese-encoding.md#character-conversion-errors).
+
 ## Feature summary
 
 - `SELECT ... INTO` (including `FROM`-less selects)

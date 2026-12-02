@@ -68,7 +68,7 @@ Generated class files include a `SourceDebugExtension` SMAP. IDEs that support J
 
 ### Encoding
 
-`--legacy` selects the CP932 legacy data profile for runtime data items. The source text itself is read as UTF-8. In the Gradle DSL, `encoding = "CP932"` (or `"MS932"`) selects the same legacy profile; other values currently use the default UTF-8 profile. See [Japanese text and encoding](japanese-encoding.md) for `PIC X` / `PIC N` byte and code-unit rules.
+`--legacy` selects the CP932 legacy data profile for runtime data items. The source text itself is read as UTF-8. In the Gradle DSL, `encoding = "CP932"` (or `"MS932"`) selects the same legacy profile; `"UTF-8"` is the default, and any other value fails the build. See [Japanese text and encoding](japanese-encoding.md) for `PIC X` / `PIC N` byte and code-unit rules.
 
 ## Gradle plugin
 

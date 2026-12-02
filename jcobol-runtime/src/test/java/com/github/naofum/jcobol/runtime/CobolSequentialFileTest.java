@@ -30,6 +30,51 @@ class CobolSequentialFileTest {
     Path tempDirectory;
 
     @Test
+    void lineSequentialCp932KeepsBytesAndTrimsTrailingSpaces() throws Exception {
+        Path path = tempDirectory.resolve("cp932.txt");
+        java.nio.charset.Charset cp932 = java.nio.charset.Charset.forName("windows-31j");
+        CobolSequentialFile file = new CobolSequentialFile(
+                path.toString(), 6, true, cp932);
+        byte[] japanese = java.util.Arrays.copyOf("あい".getBytes(cp932), 6);
+        japanese[4] = ' ';
+        japanese[5] = ' ';
+
+        file.openOutput();
+        file.write(japanese);
+        file.write(new byte[] {(byte) 0xFF, 'A', ' ', ' ', ' ', ' '});
+        file.close();
+
+        String separator = System.lineSeparator();
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        bytes.write("あい".getBytes(cp932));
+        bytes.write(separator.getBytes(StandardCharsets.US_ASCII));
+        bytes.write(new byte[] {(byte) 0xFF, 'A'});
+        bytes.write(separator.getBytes(StandardCharsets.US_ASCII));
+        assertThat(Files.readAllBytes(path)).containsExactly(bytes.toByteArray());
+
+        file.openInput();
+        assertThat(file.read()).containsExactly(japanese);
+        assertThat(file.read()).containsExactly(
+                (byte) 0xFF, (byte) 'A', (byte) ' ', (byte) ' ', (byte) ' ', (byte) ' ');
+        assertThat(file.read()).isNull();
+        file.close();
+    }
+
+    @Test
+    void lineSequentialReadTruncatesLongLinesAtCharacterBoundary() throws Exception {
+        Path path = tempDirectory.resolve("long.txt");
+        Files.write(path, "あいう\r\nAB\n".getBytes(StandardCharsets.UTF_8));
+        CobolSequentialFile file = new CobolSequentialFile(
+                path.toString(), 7, true, StandardCharsets.UTF_8);
+
+        file.openInput();
+        assertThat(new String(file.read(), StandardCharsets.UTF_8)).isEqualTo("あい ");
+        assertThat(new String(file.read(), StandardCharsets.UTF_8)).isEqualTo("AB     ");
+        assertThat(file.read()).isNull();
+        file.close();
+    }
+
+    @Test
     void writesAndReadsFixedLengthRecords() {
         Path path = tempDirectory.resolve("data.dat");
         CobolSequentialFile file = new CobolSequentialFile(path.toString(), 5);

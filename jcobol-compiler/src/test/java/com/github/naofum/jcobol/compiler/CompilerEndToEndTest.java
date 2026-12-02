@@ -11266,6 +11266,61 @@ class CompilerEndToEndTest {
     }
 
     @Test
+    void mapsHostVariableConversionErrorsToSqlCode() throws Exception {
+        String database = "sqlconv_" + System.nanoTime();
+        try {
+            SqlRuntime.configure(
+                    "jdbc:h2:mem:" + database + ";DB_CLOSE_DELAY=-1",
+                    "sa", "", "org.h2.Driver", true);
+            SqlRuntime.configureDialect("db2");
+            Path source = tempDirectory.resolve("SQLCONV.cob");
+            Files.writeString(source, """
+                    IDENTIFICATION DIVISION.
+                    PROGRAM-ID. SQLCONV.
+                    DATA DIVISION.
+                    WORKING-STORAGE SECTION.
+                    01 WS-NAME PIC X(8) VALUE SPACES.
+                    EXEC SQL INCLUDE SQLCA END-EXEC.
+                    PROCEDURE DIVISION.
+                    MAIN.
+                        EXEC SQL
+                            CREATE TABLE SQLF_CONV (ID INT, NAME VARCHAR(8))
+                        END-EXEC.
+                        EXEC SQL
+                            INSERT INTO SQLF_CONV VALUES (1, U&'\\+01F600')
+                        END-EXEC.
+                        EXEC SQL
+                            INSERT INTO SQLF_CONV VALUES (2, 'あ')
+                        END-EXEC.
+                        EXEC SQL WHENEVER SQLERROR GO TO BAD-ROW END-EXEC.
+                        EXEC SQL
+                            SELECT NAME INTO :WS-NAME FROM SQLF_CONV WHERE ID = 1
+                        END-EXEC.
+                        DISPLAY "NOT-REACHED".
+                        STOP RUN.
+                    BAD-ROW.
+                        DISPLAY "CODE=" SQLCODE " STATE=" SQLSTATE.
+                        EXEC SQL WHENEVER SQLERROR CONTINUE END-EXEC.
+                        EXEC SQL
+                            SELECT NAME INTO :WS-NAME FROM SQLF_CONV WHERE ID = 2
+                        END-EXEC.
+                        DISPLAY "OK=" SQLCODE " NAME=" WS-NAME.
+                        STOP RUN.
+                    """, StandardCharsets.UTF_8);
+
+            CompilationResult result = new JcobolCompiler().compile(
+                    source, tempDirectory.resolve("out-sqlconv"),
+                    EncodingContext.legacyCp932());
+
+            assertThat(run(result)).isEqualTo(
+                    "CODE=-000000330 STATE=22021\n"
+                            + "OK=000000000 NAME=あ      \n");
+        } finally {
+            SqlRuntime.reset();
+        }
+    }
+
+    @Test
     void mapsSqlCodesForOracleDialect() throws Exception {
         String database = "sqloracle_" + System.nanoTime();
         try {
@@ -11385,6 +11440,56 @@ class CompilerEndToEndTest {
         assertThat(application.metrics().succeeded()).isEqualTo(1);
         assertThat(application.metrics().abended()).isZero();
         assertThat(application.metrics().failed()).isZero();
+    }
+
+    @Test
+    void mapsCicsContainerConversionErrorsToCodepageerr() throws Exception {
+        Path source = tempDirectory.resolve("CICSCP.cob");
+        Files.writeString(source, """
+                IDENTIFICATION DIVISION.
+                PROGRAM-ID. CICSCP.
+                DATA DIVISION.
+                WORKING-STORAGE SECTION.
+                01 WS-NAME PIC X(20) VALUE SPACES.
+                01 WS-RESULT PIC X(20) VALUE SPACES.
+                01 WS-RESP PIC S9(8) COMP VALUE 0.
+                PROCEDURE DIVISION.
+                MAIN.
+                    EXEC CICS
+                        GET CONTAINER('name') INTO(WS-NAME)
+                        RESP(WS-RESP)
+                    END-EXEC.
+                    IF WS-RESP = DFHRESP(CODEPAGEERR)
+                        MOVE "CODEPAGEERR" TO WS-RESULT
+                    ELSE
+                        MOVE "OTHER" TO WS-RESULT
+                    END-IF.
+                    EXEC CICS
+                        PUT CONTAINER('result') FROM(WS-RESULT)
+                    END-EXEC.
+                    EXEC CICS RETURN END-EXEC.
+                """, StandardCharsets.UTF_8);
+
+        CompilationResult result = new JcobolCompiler().compile(
+                source, tempDirectory.resolve("out-cicscp"),
+                EncodingContext.legacyCp932());
+
+        CicsApplication application = CicsApplication.builder()
+                .program(result.programId(),
+                        () -> CobolRuntime.load(
+                                result.classesDir(), result.programId()))
+                .defaultTransaction(result.programId())
+                .build();
+        CicsRequest request = CicsRequest.builder()
+                .sessionId("session-cp")
+                .header("Content-Type", "application/json")
+                .body("{\"name\":\"\\ud83d\\ude00\"}")
+                .build();
+
+        CicsResponse response = application.handle(request);
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.bodyText()).contains("\"result\":\"CODEPAGEERR\"");
     }
 
     @Test

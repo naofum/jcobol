@@ -91,10 +91,7 @@ public final class CobolTerminal {
 
     public static void accept(CobolField field, AcceptSource source) {
         String value = switch (source) {
-            case LINE -> {
-                String line = CobolRuntime.readLine();
-                yield line == null ? "" : line;
-            }
+            case LINE -> readForField(field);
             case DATE -> LocalDate.now().format(DATE_FORMAT);
             case TIME -> LocalTime.now().format(TIME_FORMAT);
             case DAY -> LocalDate.now().format(DAY_FORMAT);
@@ -111,6 +108,37 @@ public final class CobolTerminal {
         } else {
             field.setString(value);
         }
+    }
+
+    /**
+     * Reads input for ACCEPT. Lines are joined until the item is full, counting bytes for
+     * alphanumeric items and UTF-16 code units for national items. A character is taken only
+     * when it fits completely; the rest of the last line read is discarded.
+     */
+    private static String readForField(CobolField field) {
+        boolean national = field.picture().kind() == Picture.Kind.NATIONAL;
+        int capacity = national ? field.picture().characterLength() : field.length();
+        StringBuilder value = new StringBuilder();
+        int used = 0;
+        while (used < capacity) {
+            String line = CobolRuntime.readLine();
+            if (line == null) {
+                break;
+            }
+            for (int index = 0; index < line.length(); ) {
+                int codePoint = line.codePointAt(index);
+                int size = national
+                        ? Character.charCount(codePoint)
+                        : field.encodeCodePoint(codePoint).length;
+                if (used + size > capacity) {
+                    return value.toString();
+                }
+                value.appendCodePoint(codePoint);
+                used += size;
+                index += Character.charCount(codePoint);
+            }
+        }
+        return value.toString();
     }
 
     public static void acceptEnvironment(CobolField field, String name) {

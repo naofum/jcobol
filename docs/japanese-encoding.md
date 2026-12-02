@@ -13,6 +13,9 @@ behavior; they are not a claim of complete COBOL or vendor compatibility.
 | Modern | default | UTF-8 | UTF-16BE, 2 bytes per UTF-16 code unit |
 | Legacy | `--legacy` or `encoding = "CP932"` | CP932 (`windows-31j`) | CP932, one character per 2-byte slot |
 
+The Gradle `encoding` property accepts `UTF-8` or `CP932` (also `MS932`, `windows-31j`);
+other values fail the build.
+
 Both profiles read COBOL source as UTF-8. The legacy profile changes runtime data items and
 line-sequential file text, not the source encoding. `OCCURS` tables use the same charset and
 national codec as scalar fields. Group moves and raw byte transfers copy bytes without
@@ -49,11 +52,15 @@ Rules:
 
 - Writes truncate at a character boundary and pad the rest with spaces (`0x20`). A multi-byte
   character is never split.
-- A character that cannot be encoded in the selected charset raises an error. For example,
-  an emoji cannot be stored in a CP932 `PIC X` field.
+- A character that cannot be encoded in the selected charset is a
+  [character conversion error](#character-conversion-errors). For example, an emoji cannot be
+  stored in a CP932 `PIC X` field.
 - `JUSTIFIED RIGHT` takes the rightmost characters that fit and pads on the left.
 - Reads decode the field bytes with the selected charset. Malformed external data may produce
-  U+FFFD replacement characters.
+  U+FFFD replacement characters. Writing U+FFFD back stores `0xFF`, so `HIGH-VALUE` bytes
+  survive a decode/encode round trip.
+- An alphanumeric-to-alphanumeric `MOVE` between items with the same charset copies bytes when
+  the source fits, so undecodable bytes are preserved unchanged.
 - Reference modification is **byte-based**: `WS-X(2:3)` selects bytes 2-4. It can start or end
   in the middle of a UTF-8 character. Use character-aligned positions when the field contains
   Japanese text.
@@ -91,7 +98,7 @@ Rules:
   remaining units are spaces.
 - `JUSTIFIED RIGHT` takes the longest suffix that fits, without splitting a surrogate pair,
   and pads on the left.
-- Unpaired UTF-16 surrogates are rejected.
+- Unpaired UTF-16 surrogates are a [character conversion error](#character-conversion-errors).
 - `setBytes()` and `READ INTO` into an elementary national field pad with national spaces
   (`00 20` in UTF-16BE, `20 20` in CP932), not with raw `0x20` bytes.
 - `getString()` returns trailing padding spaces. `FUNCTION LENGTH` therefore includes them.
@@ -119,18 +126,49 @@ JCOBOL does **not** perform Unicode normalization (NFC/NFD) or grapheme-cluster 
 
 ## String operations
 
-`STRING`, `UNSTRING`, `INSPECT`, `TRANSFORM`, and their pointers/counters use UTF-16 code
-units. In particular:
+`STRING` fills its receiving item in the item's own unit: **bytes** for an alphanumeric
+receiving item and **UTF-16 code units** for a national one. The `POINTER` value uses the same
+unit. A character is copied only when all of its bytes or code units fit; otherwise the
+statement stops and `ON OVERFLOW` applies.
 
-- `UNSTRING ... COUNT IN` counts code units.
+| Statement | Result |
+|---|---|
+| `STRING "あいう" INTO X(6) POINTER P` (UTF-8, P = 1) | `あい`, P = 7, overflow |
+| `STRING "😀😀" INTO N(3)` | `😀` + space, overflow |
+
+When `STRING` overwrites half of an existing surrogate pair in a national item, the other half
+becomes a space so the positions of later characters do not move.
+
+`UNSTRING`, `INSPECT`, `TRANSFORM`, and their pointers/counters work on the decoded text, so
+they use UTF-16 code units of the sending item:
+
+- `UNSTRING ... DELIMITED BY` moves each piece with normal `MOVE` truncation, so an
+  alphanumeric receiving item keeps only the characters that fit in its bytes.
+- `UNSTRING` without `DELIMITED BY` fills an alphanumeric receiving item with as many whole
+  characters as fit in its bytes, then continues with the next character.
+- `UNSTRING ... COUNT IN` and `POINTER` count code units of the sending item.
 - `INSPECT ... TALLYING ... FOR CHARACTERS` counts code units.
-- `STRING` copies whole code points and does not split a surrogate pair when the target is a
-  national field.
 - `FILL` truncates at a code-point boundary.
 - `HEX-OF` and `HEX-TO-CHAR` currently use UTF-8 bytes regardless of the selected data
   profile. This is a known limitation for legacy CP932 data.
 - `NATIONAL-OF` and `DISPLAY-OF` pass the character value through; the target field's
   encoding determines the stored bytes.
+
+## Character conversion errors
+
+A character conversion error occurs when a value cannot be stored in a data item: the character
+is not representable in the item's charset (for example an emoji in CP932), or the value has an
+unpaired UTF-16 surrogate. The receiving item is not changed. Where COBOL has a condition for
+it, the error is reported as that condition:
+
+| Context | Condition |
+|---|---|
+| `EXEC SQL` fetching into a host variable (`SELECT ... INTO`, `FETCH`) | SQLCODE `-330` (Oracle dialect: `-12704`), SQLSTATE `22021`. `WHENEVER SQLERROR` applies. |
+| `EXEC CICS GET CONTAINER`, `WEB READ HTTPHEADER` | `RESP` = `CODEPAGEERR` (125). `HANDLE CONDITION` / `DFHRESP(CODEPAGEERR)` apply. |
+| `MOVE`, `STRING`, `ACCEPT`, other statements | No COBOL condition exists; the run unit ends with `CharacterConversionException`. |
+
+Numeric `DISPLAY` items are stored in US-ASCII. A non-ASCII character moved into one is replaced
+by `?` (and the item is then not valid numeric data) rather than raising an error.
 
 ## File input/output
 
@@ -148,17 +186,20 @@ units. In particular:
 
 ### Line-sequential files
 
-- Text is read and written with the selected charset (UTF-8 or CP932).
-- Malformed input and unmappable output raise an error according to the JDK charset
-  encoder/decoder.
-- `newLine()` uses the platform line separator. Fixed-length `WRITE ... ADVANCING` uses `\n`.
-  Normalize line endings when exchanging files between platforms.
+- Records are written as their bytes in the item charset, without trailing spaces, followed by
+  the platform line separator. No transcoding happens, so undecodable bytes are written
+  unchanged and an unmappable character cannot occur on write.
+- Reading splits the file at `\n` (a preceding `\r` is removed) and keeps each line's bytes.
+  A line longer than the record is decoded and truncated at a character boundary.
+- `WRITE ... ADVANCING` on a fixed-length file uses `\n`; line-sequential files use the platform
+  line separator. Normalize line endings when exchanging files between platforms.
 
 ## Terminal input/output
 
 - `DISPLAY` writes UTF-8 to the runtime's standard output.
-- `ACCEPT` reads one UTF-8 line. The value is then truncated/padded according to the target
-  field (`PIC X` by bytes, `PIC N` by code units).
+- `ACCEPT` reads UTF-8 input lines until the receiving item is full, counting bytes for
+  `PIC X` and code units for `PIC N`. A character is taken only when it fits completely; the
+  rest of the last line read is discarded. A short line therefore continues with the next line.
 - On Windows, a CP932 console may display UTF-8 output incorrectly. Use a UTF-8 console or
   redirect output to a file.
 - The terminal charset is currently fixed to UTF-8; it is not selected by the data profile.
@@ -166,10 +207,11 @@ units. In particular:
 ## SQL and CICS
 
 - `EXEC SQL` passes character values through JDBC. The database and JDBC driver determine the
-  database character set. JCOBOL does not add `NCHAR`/`NVARCHAR` conversion.
+  database character set. JCOBOL does not add `NCHAR`/`NVARCHAR` conversion. A fetched value
+  that cannot be stored in its host variable sets SQLCODE `-330` / SQLSTATE `22021`.
 - CICS JSON requests and responses are UTF-8.
 - CICS containers are converted through `CobolField.getString()` / `setString()`, so the
-  field's data profile applies.
+  field's data profile applies. A value that cannot be stored raises `CODEPAGEERR`.
 - `COMMAREA` is a raw byte area. The JSON container view currently decodes it as UTF-8, so
   CP932 `COMMAREA` data is not interchangeable with the UTF-8 view.
 - CICS session state uses Java's modified UTF-8 (`writeUTF`), not the data profile.

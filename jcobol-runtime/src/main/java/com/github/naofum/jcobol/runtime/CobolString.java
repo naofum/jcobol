@@ -15,6 +15,8 @@
  */
 package com.github.naofum.jcobol.runtime;
 
+import com.github.naofum.jcobol.encoding.CharacterConversionException;
+
 import java.util.Locale;
 import java.util.Objects;
 
@@ -128,49 +130,69 @@ public final class CobolString {
 
     /**
      * Applies STRING semantics: copies value into target at the 1-based pointer position.
+     * Alphanumeric targets are filled by bytes in the target charset; national targets by
+     * UTF-16 code units. A character is copied only when all of its bytes or code units fit.
      *
      * @return {@code true} when the value did not fit in the target
      */
     public static boolean stringInto(CobolField target, CobolField pointer, String value) {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(value, "value");
-        String current = target.getString();
-        int capacity = target.picture().characterLength();
         int start = pointer == null ? 0 : (int) pointer.getLong() - 1;
         if (start < 0) {
             start = 0;
         }
+        boolean bytewise = isBytewise(target);
+        int capacity = bytewise ? target.length() : target.picture().characterLength();
         if (start >= capacity) {
             return !value.isEmpty();
         }
-        StringBuilder result = new StringBuilder(current);
         int copied = 0;
         int index = 0;
-        while (index < value.length() && start + copied < capacity) {
-            int codePoint = value.codePointAt(index);
-            if (codePoint >= Character.MIN_SURROGATE
-                    && codePoint <= Character.MAX_SURROGATE) {
-                throw new IllegalArgumentException(
-                        "Unpaired UTF-16 surrogate in STRING source: U+"
-                                + Integer.toHexString(codePoint).toUpperCase());
+        if (bytewise) {
+            byte[] bytes = java.util.Arrays.copyOf(target.getBytes(), capacity);
+            for (int fill = target.getBytes().length; fill < capacity; fill++) {
+                bytes[fill] = (byte) ' ';
             }
-            int units = Character.charCount(codePoint);
-            if (start + copied + units > capacity) {
-                break;
+            while (index < value.length()) {
+                int codePoint = value.codePointAt(index);
+                byte[] encoded = target.encodeCodePoint(codePoint);
+                if (start + copied + encoded.length > capacity) {
+                    break;
+                }
+                System.arraycopy(encoded, 0, bytes, start + copied, encoded.length);
+                copied += encoded.length;
+                index += Character.charCount(codePoint);
             }
-            int targetPosition = start + copied;
-            while (result.length() < targetPosition + units) {
-                result.append(' ');
+            target.setBytes(bytes);
+        } else {
+            StringBuilder result = new StringBuilder(target.getString());
+            while (index < value.length()) {
+                int codePoint = value.codePointAt(index);
+                if (codePoint >= Character.MIN_SURROGATE
+                        && codePoint <= Character.MAX_SURROGATE) {
+                    throw new CharacterConversionException(
+                            "Unpaired UTF-16 surrogate in STRING source: U+"
+                                    + Integer.toHexString(codePoint).toUpperCase());
+                }
+                int units = Character.charCount(codePoint);
+                if (start + copied + units > capacity) {
+                    break;
+                }
+                int targetPosition = start + copied;
+                while (result.length() < targetPosition + units) {
+                    result.append(' ');
+                }
+                replaceCodeUnits(
+                        result,
+                        targetPosition,
+                        targetPosition + units,
+                        new String(Character.toChars(codePoint)));
+                copied += units;
+                index += units;
             }
-            replaceCodePointRange(
-                    result,
-                    targetPosition,
-                    targetPosition + units,
-                    new String(Character.toChars(codePoint)));
-            copied += units;
-            index += units;
+            target.setString(result.toString());
         }
-        target.setString(result.toString());
         if (pointer != null) {
             pointer.setLong(Math.min(start + copied + 1L, capacity + 1L));
         }
@@ -306,7 +328,19 @@ public final class CobolString {
             Target target = targets[index];
             int length = target.value().picture().characterLength();
             int end = Math.min(cursor + length, source.length());
-            if (end > cursor && end < source.length()
+            if (isBytewise(target.value())) {
+                end = cursor;
+                int bytes = 0;
+                while (end < source.length()) {
+                    int codePoint = source.codePointAt(end);
+                    int size = target.value().encodeCodePoint(codePoint).length;
+                    if (bytes + size > target.value().length()) {
+                        break;
+                    }
+                    bytes += size;
+                    end += Character.charCount(codePoint);
+                }
+            } else if (end > cursor && end < source.length()
                     && Character.isHighSurrogate(source.charAt(end - 1))
                     && Character.isLowSurrogate(source.charAt(end))) {
                 end--;
@@ -687,21 +721,29 @@ public final class CobolString {
         };
     }
 
-    private static void replaceCodePointRange(
+    /**
+     * Replaces code units {@code [start, end)}. A surrogate pair cut by the range is not
+     * left half-written: its orphaned half becomes a space so later positions do not move.
+     */
+    private static void replaceCodeUnits(
             StringBuilder result, int start, int end, String replacement) {
-        int from = start;
-        if (from > 0 && from < result.length()
-                && Character.isLowSurrogate(result.charAt(from))
-                && Character.isHighSurrogate(result.charAt(from - 1))) {
-            from--;
+        if (start > 0 && start < result.length()
+                && Character.isLowSurrogate(result.charAt(start))
+                && Character.isHighSurrogate(result.charAt(start - 1))) {
+            result.setCharAt(start - 1, ' ');
         }
-        int to = end;
-        if (to > from && to < result.length()
-                && Character.isHighSurrogate(result.charAt(to - 1))
-                && Character.isLowSurrogate(result.charAt(to))) {
-            to++;
+        if (end > start && end < result.length()
+                && Character.isHighSurrogate(result.charAt(end - 1))
+                && Character.isLowSurrogate(result.charAt(end))) {
+            result.setCharAt(end, ' ');
         }
-        result.replace(from, to, replacement);
+        result.replace(start, end, replacement);
+    }
+
+    private static boolean isBytewise(CobolField field) {
+        return field.picture().kind() == Picture.Kind.ALPHANUMERIC
+                && !field.picture().edited()
+                && !field.picture().alphanumericEdited();
     }
 
     private static String truncateToCodeUnits(String value, int maxUnits) {

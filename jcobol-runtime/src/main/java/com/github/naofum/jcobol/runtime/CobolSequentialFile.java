@@ -15,8 +15,6 @@
  */
 package com.github.naofum.jcobol.runtime;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,6 +37,9 @@ import java.util.Objects;
  */
 public final class CobolSequentialFile implements AutoCloseable {
 
+    private static final byte[] LINE_SEPARATOR =
+            System.lineSeparator().getBytes(StandardCharsets.US_ASCII);
+
     private final Path path;
     private final int recordLength;
     private final boolean lineSequential;
@@ -49,8 +50,6 @@ public final class CobolSequentialFile implements AutoCloseable {
     private boolean optional;
     private InputStream input;
     private OutputStream output;
-    private BufferedReader reader;
-    private BufferedWriter writer;
     private FileChannel update;
     private List<byte[]> inputRecords;
     private int currentIndex = -1;
@@ -155,11 +154,16 @@ public final class CobolSequentialFile implements AutoCloseable {
         try {
             inputRecords = new ArrayList<>();
             if (lineSequential) {
-                try (BufferedReader stream = Files.newBufferedReader(path, charset)) {
-                    String line;
-                    while ((line = stream.readLine()) != null) {
-                        inputRecords.add(encodeLine(line));
+                byte[] data = Files.readAllBytes(path);
+                int start = 0;
+                while (start < data.length) {
+                    int end = start;
+                    while (end < data.length && data[end] != '\n') {
+                        end++;
                     }
+                    int lineEnd = end > start && data[end - 1] == '\r' ? end - 1 : end;
+                    inputRecords.add(lineRecord(data, start, lineEnd));
+                    start = end + 1;
                 }
             } else {
                 byte[] data = Files.readAllBytes(path);
@@ -199,20 +203,11 @@ public final class CobolSequentialFile implements AutoCloseable {
         try {
             close();
             createParentDirectories();
-            if (lineSequential) {
-                writer = Files.newBufferedWriter(
-                        path,
-                        charset,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.TRUNCATE_EXISTING,
-                        StandardOpenOption.WRITE);
-            } else {
-                output = Files.newOutputStream(
-                        path,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.TRUNCATE_EXISTING,
-                        StandardOpenOption.WRITE);
-            }
+            output = new java.io.BufferedOutputStream(Files.newOutputStream(
+                    path,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE));
             return CobolFileStatus.OK;
         } catch (IOException | RuntimeException e) {
             closeQuietlyAfterFailure();
@@ -231,20 +226,11 @@ public final class CobolSequentialFile implements AutoCloseable {
             }
             boolean missing = optional && !Files.exists(path);
             createParentDirectories();
-            if (lineSequential) {
-                writer = Files.newBufferedWriter(
-                        path,
-                        charset,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND,
-                        StandardOpenOption.WRITE);
-            } else {
-                output = Files.newOutputStream(
-                        path,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND,
-                        StandardOpenOption.WRITE);
-            }
+            output = new java.io.BufferedOutputStream(Files.newOutputStream(
+                    path,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND,
+                    StandardOpenOption.WRITE));
             return missing ? CobolFileStatus.OPTIONAL_NOT_PRESENT : CobolFileStatus.OK;
         } catch (IOException | RuntimeException e) {
             closeQuietlyAfterFailure();
@@ -306,6 +292,21 @@ public final class CobolSequentialFile implements AutoCloseable {
             throw new UncheckedIOException("Cannot rewrite file: " + path, e);
         }
         inputRecords.set(lastRecordIndex, buffer);
+    }
+
+    /**
+     * Builds a fixed-length record from one line's bytes. The bytes are kept as is so that
+     * undecodable data survives a read; an over-long line is truncated at a character boundary.
+     */
+    private byte[] lineRecord(byte[] data, int start, int end) {
+        int lineLength = end - start;
+        if (lineLength <= recordLength) {
+            byte[] buffer = new byte[recordLength];
+            Arrays.fill(buffer, (byte) ' ');
+            System.arraycopy(data, start, buffer, 0, lineLength);
+            return buffer;
+        }
+        return encodeLine(new String(data, start, lineLength, charset));
     }
 
     private byte[] encodeLine(String line) {
@@ -427,43 +428,45 @@ public final class CobolSequentialFile implements AutoCloseable {
     }
 
     private void advance(int lines, boolean page) {
-        if (writer == null) {
+        if (output == null) {
             throw new IllegalStateException("File is not open for output: " + path);
         }
         try {
             if (page) {
-                writer.write('\f');
-                writer.newLine();
+                output.write('\f');
+                output.write(LINE_SEPARATOR);
                 return;
             }
             for (int i = 1; i < lines; i++) {
-                writer.newLine();
+                output.write(LINE_SEPARATOR);
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot write file: " + path, e);
         }
     }
 
+    /**
+     * Writes one line-sequential record: the record bytes without trailing spaces, then the
+     * platform line separator. Bytes are written unchanged in the file charset.
+     */
     private void writeLine(byte[] record) {
-        if (writer == null) {
+        if (output == null) {
             throw new IllegalStateException("File is not open for output: " + path);
         }
-        int length = Math.min(record.length, recordLength);
-        String line = new String(record, 0, length, charset);
-        int end = line.length();
-        while (end > 0 && line.charAt(end - 1) == ' ') {
+        int end = Math.min(record.length, recordLength);
+        while (end > 0 && record[end - 1] == ' ') {
             end--;
         }
         try {
-            writer.write(line.substring(0, end));
-            writer.newLine();
+            output.write(record, 0, end);
+            output.write(LINE_SEPARATOR);
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot write file: " + path, e);
         }
     }
 
     public boolean isOpen() {
-        return input != null || output != null || reader != null || writer != null
+        return input != null || output != null
                 || update != null || inputRecords != null;
     }
 
@@ -486,13 +489,9 @@ public final class CobolSequentialFile implements AutoCloseable {
 
     @Override
     public void close() {
-        closeQuietly(reader);
-        closeQuietly(writer);
         closeQuietly(input);
         closeQuietly(output);
         closeQuietly(update);
-        reader = null;
-        writer = null;
         input = null;
         output = null;
         update = null;

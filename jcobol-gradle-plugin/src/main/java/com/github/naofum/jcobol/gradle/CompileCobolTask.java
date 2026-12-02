@@ -423,11 +423,15 @@ public abstract class CompileCobolTask extends DefaultTask {
         String normalized = encoding.toUpperCase(Locale.ROOT)
                 .replace("-", "")
                 .replace("_", "");
-        boolean legacy = getLegacy().getOrElse(false)
-                || normalized.equals("CP932")
+        boolean cp932 = normalized.equals("CP932")
                 || normalized.equals("MS932")
                 || normalized.equals("WINDOWS31J");
-        return legacy
+        if (!cp932 && !normalized.equals("UTF8")) {
+            throw new org.gradle.api.InvalidUserDataException(
+                    "Unsupported jcobol encoding '" + encoding
+                            + "'. Use UTF-8 or CP932 (MS932, windows-31j).");
+        }
+        return getLegacy().getOrElse(false) || cp932
                 ? EncodingContext.legacyCp932()
                 : EncodingContext.modernUtf8();
     }

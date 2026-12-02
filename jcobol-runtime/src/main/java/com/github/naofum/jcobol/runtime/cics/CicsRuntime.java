@@ -15,6 +15,7 @@
  */
 package com.github.naofum.jcobol.runtime.cics;
 
+import com.github.naofum.jcobol.encoding.CharacterConversionException;
 import com.github.naofum.jcobol.runtime.CobolField;
 import com.github.naofum.jcobol.runtime.CobolProgram;
 import com.github.naofum.jcobol.runtime.CobolStopRunException;
@@ -103,7 +104,11 @@ public final class CicsRuntime {
         if (value == null) {
             return CicsResult.of(CicsCondition.NOTFND);
         }
-        target.setString(value);
+        try {
+            target.setString(value);
+        } catch (CharacterConversionException e) {
+            return CicsResult.of(CicsCondition.CODEPAGEERR);
+        }
         return CicsResult.ok();
     }
 

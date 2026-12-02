@@ -15,6 +15,7 @@
  */
 package com.github.naofum.jcobol.runtime;
 
+import com.github.naofum.jcobol.encoding.CharacterConversionException;
 import com.github.naofum.jcobol.encoding.NationalCodec;
 
 import java.io.ByteArrayOutputStream;
@@ -37,6 +38,16 @@ import java.util.function.IntSupplier;
  * A view over a COBOL field inside a {@link CobolRecord}.
  */
 public final class CobolField {
+
+    private static final byte[][] SINGLE_BYTES = new byte[128][];
+    private static final ThreadLocal<java.util.Map<Charset, CharsetEncoder>> ENCODERS =
+            ThreadLocal.withInitial(java.util.HashMap::new);
+
+    static {
+        for (int index = 0; index < SINGLE_BYTES.length; index++) {
+            SINGLE_BYTES[index] = new byte[] {(byte) index};
+        }
+    }
 
     private final CobolRecord record;
     private final String name;
@@ -339,7 +350,7 @@ public final class CobolField {
         rejectUnpairedSurrogates(value);
         if (!nationalCodec.supportsSupplementaryCodePoints()
                 && value.codePoints().anyMatch(Character::isSupplementaryCodePoint)) {
-            throw new IllegalArgumentException(
+            throw new CharacterConversionException(
                     "Supplementary code points are not supported by "
                             + nationalCodec.getClass().getSimpleName());
         }
@@ -387,13 +398,13 @@ public final class CobolField {
             if (Character.isHighSurrogate(character)) {
                 if (index + 1 >= value.length()
                         || !Character.isLowSurrogate(value.charAt(index + 1))) {
-                    throw new IllegalArgumentException(
+                    throw new CharacterConversionException(
                             "Unpaired UTF-16 surrogate in national value: U+"
                                     + Integer.toHexString(character).toUpperCase());
                 }
                 index++;
             } else if (Character.isLowSurrogate(character)) {
-                throw new IllegalArgumentException(
+                throw new CharacterConversionException(
                         "Unpaired UTF-16 surrogate in national value: U+"
                                 + Integer.toHexString(character).toUpperCase());
             }
@@ -748,7 +759,31 @@ public final class CobolField {
             writeText(other.unsignedString());
             return;
         }
+        if (copiesBytesFrom(other)) {
+            int count = other.activeLength();
+            byte[] storage = record.storage();
+            byte[] copy = Arrays.copyOfRange(
+                    other.record.storage(), other.offset, other.offset + count);
+            Arrays.fill(storage, offset, offset + length, (byte) ' ');
+            int position = justifiedRight ? offset + length - count : offset;
+            System.arraycopy(copy, 0, storage, position, count);
+            return;
+        }
         setString(other.getString());
+    }
+
+    /**
+     * An alphanumeric-to-alphanumeric MOVE between items with the same charset copies bytes
+     * when the source fits, so undecodable bytes such as HIGH-VALUE are preserved.
+     */
+    private boolean copiesBytesFrom(CobolField other) {
+        return picture.kind() == Picture.Kind.ALPHANUMERIC
+                && other.picture.kind() == Picture.Kind.ALPHANUMERIC
+                && !picture.edited() && !picture.alphanumericEdited()
+                && !other.picture.edited() && !other.picture.alphanumericEdited()
+                && activeLengthSupplier == null
+                && charset.equals(other.charset)
+                && other.activeLength() <= length;
     }
 
     public void add(CobolField other) {
@@ -1052,8 +1087,22 @@ public final class CobolField {
     }
 
     private byte[] encodeAtCharacterBoundary(String value, int maxBytes) {
+        if (asciiCompatible() && isAscii(value)) {
+            int count = Math.min(value.length(), maxBytes);
+            byte[] result = new byte[count];
+            for (int index = 0; index < count; index++) {
+                result[index] = (byte) value.charAt(index);
+            }
+            return result;
+        }
+        if (!needsCodePointEncoding(value)) {
+            byte[] whole = encodeWhole(value);
+            if (whole != null && whole.length <= maxBytes) {
+                return whole;
+            }
+        }
         ByteArrayOutputStream accepted = new ByteArrayOutputStream(
-                Math.min(maxBytes, value.length()));
+                Math.min(maxBytes, value.length() * 2));
         for (int index = 0; index < value.length(); ) {
             int codePoint = value.codePointAt(index);
             byte[] bytes = encodeCodePoint(codePoint);
@@ -1066,35 +1115,95 @@ public final class CobolField {
         return accepted.toByteArray();
     }
 
-    private byte[] encodeCodePoint(int codePoint) {
+    /** Charset of this item's character data. */
+    Charset charset() {
+        return charset;
+    }
+
+    /**
+     * U+FFFD (HIGH-VALUE), surrogates, and US-ASCII replacement need per-code-point handling;
+     * anything else can be encoded in one pass.
+     */
+    private boolean needsCodePointEncoding(String value) {
+        if (charset.equals(StandardCharsets.US_ASCII)) {
+            return true;
+        }
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character == '\uFFFD' || Character.isSurrogate(character)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Encodes the whole value, or returns {@code null} when a character is unmappable. */
+    private byte[] encodeWhole(String value) {
+        if (charset.equals(StandardCharsets.UTF_8)) {
+            return value.getBytes(StandardCharsets.UTF_8);
+        }
+        try {
+            ByteBuffer buffer = encoder().encode(CharBuffer.wrap(value));
+            byte[] result = new byte[buffer.remaining()];
+            buffer.get(result);
+            return result;
+        } catch (CharacterCodingException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Encodes one code point in this item's charset. Used by STRING to fill alphanumeric
+     * receiving items by bytes.
+     */
+    byte[] encodeCodePoint(int codePoint) {
+        if (codePoint < 0x80 && asciiCompatible()) {
+            return SINGLE_BYTES[codePoint];
+        }
         if (codePoint < 0 || codePoint > Character.MAX_CODE_POINT
                 || (codePoint >= Character.MIN_SURROGATE
                         && codePoint <= Character.MAX_SURROGATE)) {
-            throw new IllegalArgumentException(
+            throw new CharacterConversionException(
                     "Invalid Unicode code point: U+"
                             + Integer.toHexString(codePoint).toUpperCase());
         }
+        boolean ascii = charset.equals(StandardCharsets.US_ASCII);
         if (codePoint == 0xFFFD
-                && (charset.equals(StandardCharsets.US_ASCII)
-                        || charset.equals(StandardCharsets.UTF_8))) {
-            // HIGH-VALUE is represented as an invalid 0xFF byte by the runtime.
+                && (ascii || charset.equals(StandardCharsets.UTF_8)
+                        || !encoder().canEncode((char) codePoint))) {
+            // An undecodable byte such as HIGH-VALUE (0xFF) reads back as U+FFFD.
             return new byte[] {(byte) 0xFF};
         }
-        CharsetEncoder encoder = charset.newEncoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        if (ascii) {
+            // US-ASCII items hold numeric DISPLAY text; keep the historical '?' replacement.
+            return SINGLE_BYTES['?'];
+        }
         try {
-            ByteBuffer buffer = encoder.encode(
+            ByteBuffer buffer = encoder().encode(
                     CharBuffer.wrap(Character.toChars(codePoint)));
             byte[] result = new byte[buffer.remaining()];
             buffer.get(result);
             return result;
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException(
+            throw new CharacterConversionException(
                     "Character cannot be encoded as " + charset.name() + ": U+"
                             + Integer.toHexString(codePoint).toUpperCase(),
                     e);
         }
+    }
+
+    /** A strict encoder for this charset, reused per thread. */
+    private CharsetEncoder encoder() {
+        return ENCODERS.get().computeIfAbsent(charset, value -> value.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT));
+    }
+
+    private boolean asciiCompatible() {
+        return charset.equals(StandardCharsets.UTF_8)
+                || charset.equals(StandardCharsets.US_ASCII)
+                || charset.equals(StandardCharsets.ISO_8859_1)
+                || charset.name().equalsIgnoreCase("windows-31j");
     }
 
     private String formatNumeric() {

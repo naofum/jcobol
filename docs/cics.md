@@ -81,6 +81,10 @@ EXEC CICS GET CONTAINER('name') INTO(WS-NAME) END-EXEC.
 EXEC CICS GET CONTAINER('amount') INTO(WS-AMOUNT) END-EXEC.
 ```
 
+A missing container raises `NOTFND`; a value that cannot be stored in the target item (for
+example an emoji in a CP932 field) raises `CODEPAGEERR`. See
+[Japanese text and encoding](japanese-encoding.md#character-conversion-errors).
+
 Nested objects and arrays can be addressed with dot/bracket paths:
 
 ```json

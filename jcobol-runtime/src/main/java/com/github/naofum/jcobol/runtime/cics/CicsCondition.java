@@ -27,7 +27,8 @@ public enum CicsCondition {
     LENGTHERR(22),
     ITEMERR(26),
     PGMIDERR(27),
-    QIDERR(44);
+    QIDERR(44),
+    CODEPAGEERR(125);
 
     private final int resp;
 
@@ -53,6 +54,7 @@ public enum CicsCondition {
             case "ITEMERR" -> ITEMERR;
             case "PGMIDERR" -> PGMIDERR;
             case "QIDERR" -> QIDERR;
+            case "CODEPAGEERR" -> CODEPAGEERR;
             default -> null;
         };
     }

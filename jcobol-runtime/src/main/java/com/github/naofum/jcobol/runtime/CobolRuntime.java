@@ -596,37 +596,6 @@ public final class CobolRuntime {
     }
 
     /**
-     * Reads up to {@code count} UTF-16 code units, joining input lines as needed. A surrogate
-     * pair is included only when both of its code units fit. The rest of the last line is
-     * discarded, matching record-oriented ACCEPT behaviour.
-     */
-    public static String readCharacters(int count) {
-        if (count <= 0) {
-            return "";
-        }
-        StringBuilder value = new StringBuilder(count);
-        while (value.length() < count) {
-            String line = readLine();
-            if (line == null) {
-                break;
-            }
-            for (int index = 0; index < line.length(); ) {
-                int codePoint = line.codePointAt(index);
-                int units = Character.charCount(codePoint);
-                if (value.length() + units > count) {
-                    return value.toString();
-                }
-                value.appendCodePoint(codePoint);
-                index += units;
-                if (value.length() >= count) {
-                    break;
-                }
-            }
-        }
-        return value.toString();
-    }
-
-    /**
      * Pads or truncates a byte sequence to a fixed record length with spaces.
      */
     public static byte[] padRecord(byte[] value, int length) {

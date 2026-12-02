@@ -15,6 +15,7 @@
  */
 package com.github.naofum.jcobol.runtime.cics;
 
+import com.github.naofum.jcobol.encoding.CharacterConversionException;
 import com.github.naofum.jcobol.runtime.CobolField;
 import com.github.naofum.jcobol.runtime.CobolProgram;
 
@@ -228,10 +229,14 @@ public final class CicsTransaction {
                 return CicsResult.of(CicsCondition.INVREQ);
             }
         }
-        if (value instanceof Map<?, ?> || value instanceof List<?>) {
-            target.setString(CicsJson.toJson(value));
-        } else {
-            target.setString(value.toString());
+        try {
+            if (value instanceof Map<?, ?> || value instanceof List<?>) {
+                target.setString(CicsJson.toJson(value));
+            } else {
+                target.setString(value.toString());
+            }
+        } catch (CharacterConversionException e) {
+            return CicsResult.of(CicsCondition.CODEPAGEERR);
         }
         return CicsResult.ok();
     }

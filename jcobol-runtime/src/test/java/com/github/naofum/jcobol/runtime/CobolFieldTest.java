@@ -15,6 +15,7 @@
  */
 package com.github.naofum.jcobol.runtime;
 
+import com.github.naofum.jcobol.encoding.CharacterConversionException;
 import com.github.naofum.jcobol.encoding.Cp932FixedNationalCodec;
 import org.junit.jupiter.api.Test;
 
@@ -205,8 +206,48 @@ class CobolFieldTest {
                 "X", 0, 3, Cp932FixedNationalCodec.CP932);
 
         assertThatThrownBy(() -> field.setString("\uD83D\uDE00"))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(CharacterConversionException.class)
                 .hasMessageContaining("windows-31j");
+    }
+
+    @Test
+    void cp932MoveKeepsHighValueBytes() {
+        CobolRecord record = new CobolRecord(4);
+        CobolField source = record.addAlphanumeric(
+                "S", 0, 2, Cp932FixedNationalCodec.CP932);
+        CobolField target = record.addAlphanumeric(
+                "T", 2, 2, Cp932FixedNationalCodec.CP932);
+        source.fill((byte) 0xFF);
+
+        target.setFrom(source);
+
+        assertThat(record.readBytes(2, 2)).containsExactly((byte) 0xFF, (byte) 0xFF);
+    }
+
+    @Test
+    void cp932StoresUndecodableReplacementAsHighValue() {
+        CobolRecord record = new CobolRecord(2);
+        CobolField field = record.addAlphanumeric(
+                "X", 0, 2, Cp932FixedNationalCodec.CP932);
+
+        field.setString("\uFFFD\uFFFD");
+
+        assertThat(record.readBytes(0, 2)).containsExactly((byte) 0xFF, (byte) 0xFF);
+    }
+
+    @Test
+    void alphanumericMovePadsAndJustifiesBytes() {
+        CobolRecord record = new CobolRecord(12);
+        CobolField source = record.addAlphanumeric("S", 0, 3);
+        CobolField left = record.addAlphanumeric("L", 3, 4);
+        CobolField right = record.addAlphanumeric("R", 7, 5).asJustifiedRight();
+        source.setString("AB");
+
+        left.setFrom(source);
+        right.setFrom(source);
+
+        assertThat(left.getString()).isEqualTo("AB  ");
+        assertThat(right.getString()).isEqualTo("  AB ");
     }
 
     @Test

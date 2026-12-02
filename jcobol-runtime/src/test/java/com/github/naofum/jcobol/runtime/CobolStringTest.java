@@ -76,7 +76,34 @@ class CobolStringTest {
         target.setString("\uD83D\uDE00A");
 
         assertThat(CobolString.stringInto(target, null, "B")).isFalse();
-        assertThat(target.getString()).isEqualTo("BA ");
+        assertThat(target.getString()).isEqualTo("B A");
+    }
+
+    @Test
+    void stringIntoAlphanumericCountsBytes() {
+        CobolRecord record = new CobolRecord(8);
+        CobolField target = record.addAlphanumeric("T", 0, 6);
+        CobolField pointer = record.addNumericDisplay("P", 6, 2, 0, false);
+        pointer.setLong(1);
+
+        assertThat(CobolString.stringInto(target, pointer, "あいう")).isTrue();
+        assertThat(target.getString()).isEqualTo("あい");
+        assertThat(pointer.getLong()).isEqualTo(7);
+    }
+
+    @Test
+    void unstringBySizeFillsAlphanumericTargetsByBytes() {
+        CobolRecord record = new CobolRecord(12);
+        CobolField first = record.addAlphanumeric("A", 0, 6);
+        CobolField second = record.addAlphanumeric("B", 6, 6);
+
+        CobolString.unstringTallying(
+                "あいうえ", new String[0], false, null, null,
+                new CobolString.Target(first, null, null),
+                new CobolString.Target(second, null, null));
+
+        assertThat(first.getString()).isEqualTo("あい");
+        assertThat(second.getString()).isEqualTo("うえ");
     }
 
     @Test

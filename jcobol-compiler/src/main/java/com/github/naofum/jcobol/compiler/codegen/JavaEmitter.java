@@ -1362,7 +1362,17 @@ public final class JavaEmitter {
         if (statement.targets().isEmpty()) {
             return;
         }
-        emitSqlTargets(source, prefix, program, result, statement.targets());
+        source.append(prefix).append("try {\n");
+        emitSqlTargets(source, prefix + "    ", program, result, statement.targets());
+        source.append(prefix)
+                .append("} catch (com.github.naofum.jcobol.encoding.CharacterConversionException")
+                .append(" __conversion) {\n");
+        source.append(prefix).append("    ").append(result)
+                .append(" = SqlRuntime.conversionError(__conversion);\n");
+        emitSqlStatus(source, prefix + "    ", program, result, statement);
+        emitSqlWhenever(source, prefix + "    ", program, paragraphName, result,
+                execSql.whenever());
+        source.append(prefix).append("}\n");
     }
 
     private void emitSqlWhenever(

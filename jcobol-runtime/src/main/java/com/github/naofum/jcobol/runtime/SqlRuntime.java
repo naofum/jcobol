@@ -593,6 +593,21 @@ public final class SqlRuntime {
         return System.getenv(env);
     }
 
+    /**
+     * SQLCODE result for a fetched value that cannot be stored in its host variable
+     * (SQLSTATE 22021, character not in repertoire).
+     */
+    public static Result conversionError(RuntimeException exception) {
+        int sqlCode = effectiveDialect() == Dialect.ORACLE ? -12704 : -330;
+        return new Result(
+                sqlCode,
+                "22021",
+                exception.getMessage(),
+                0,
+                List.of(),
+                List.of());
+    }
+
     private static Result error(SQLException exception) {
         String state = exception.getSQLState();
         int code = mappedCode(state, effectiveDialect());
