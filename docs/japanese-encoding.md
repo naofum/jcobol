@@ -200,6 +200,7 @@ by `?` (and the item is then not valid numeric data) rather than raising an erro
 - `ACCEPT` reads UTF-8 input lines until the receiving item is full, counting bytes for
   `PIC X` and code units for `PIC N`. A character is taken only when it fits completely; the
   rest of the last line read is discarded. A short line therefore continues with the next line.
+  A UTF-8 BOM at the start of standard input is ignored.
 - On Windows, a CP932 console may display UTF-8 output incorrectly. Use a UTF-8 console or
   redirect output to a file.
 - The terminal charset is currently fixed to UTF-8; it is not selected by the data profile.

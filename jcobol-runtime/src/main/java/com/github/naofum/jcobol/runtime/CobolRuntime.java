@@ -64,6 +64,8 @@ public final class CobolRuntime {
     private static final ThreadLocal<BufferedReader> REQUEST_IN =
             new ThreadLocal<>();
     private static final Map<String, String> FILE_NAMES = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Boolean> INPUT_BOM_PENDING =
+            ThreadLocal.withInitial(() -> true);
 
     private static volatile PrintStream out = DEFAULT_OUT;
     private static volatile PrintStream err = DEFAULT_ERR;
@@ -572,6 +574,7 @@ public final class CobolRuntime {
         } else {
             input = reader;
         }
+        INPUT_BOM_PENDING.set(true);
     }
 
     public static void resetIn() {
@@ -581,6 +584,7 @@ public final class CobolRuntime {
             input = new BufferedReader(new InputStreamReader(
                     System.in, StandardCharsets.UTF_8));
         }
+        INPUT_BOM_PENDING.set(true);
     }
 
     public static String readLine() {
@@ -589,7 +593,14 @@ public final class CobolRuntime {
             reader = input;
         }
         try {
-            return reader.readLine();
+            String line = reader.readLine();
+            if (line != null && INPUT_BOM_PENDING.get()) {
+                INPUT_BOM_PENDING.set(false);
+                if (line.startsWith("\uFEFF")) {
+                    line = line.substring(1);
+                }
+            }
+            return line;
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot read from standard input", e);
         }

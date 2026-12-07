@@ -6369,7 +6369,7 @@ class CompilerEndToEndTest {
                 source, tempDirectory.resolve("out-accept"));
 
         CobolRuntime.setIn(new ByteArrayInputStream(
-                "HELLO\n42\n".getBytes(StandardCharsets.UTF_8)));
+                "\uFEFFHELLO\n42\n".getBytes(StandardCharsets.UTF_8)));
         try {
             assertThat(run(result)).isEqualTo(
                 "T=HELLO\n"
