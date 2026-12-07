@@ -16,6 +16,7 @@ name: nist
 
 on:
   workflow_dispatch:
+  push:
   schedule:
     - cron: "0 18 * * 0"
 
@@ -117,6 +118,9 @@ jobs:
           name: nist-reports
           path: |
             build/nist/**/report.md
+            build/nist/**/REPORT.LOG
+            build/nist/**/stdout.txt
+            build/nist/**/stderr.txt
             build/nist/summary.md
             build/nist/suite-commit.txt
           if-no-files-found: warn
