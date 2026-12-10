@@ -21,6 +21,10 @@ import com.github.naofum.jcobol.jcl.JclExpander;
 import com.github.naofum.jcobol.jcl.JclJob;
 import com.github.naofum.jcobol.jcl.JclStep;
 import com.github.naofum.jcobol.jcl.ProcedureLibrary;
+import com.github.naofum.jcobol.jcl.exec.CobolProgramLauncher;
+import com.github.naofum.jcobol.jcl.exec.JobResult;
+import com.github.naofum.jcobol.jcl.exec.JobRunner;
+import com.github.naofum.jcobol.jcl.utility.Utilities;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -29,9 +33,11 @@ import picocli.CommandLine.Model.CommandSpec;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -42,7 +48,7 @@ import java.util.concurrent.Callable;
 @Command(
         name = "job",
         description = "Work with MVS-compatible JCL jobs",
-        subcommands = {JobCommand.Expand.class})
+        subcommands = {JobCommand.Run.class, JobCommand.Expand.class})
 public final class JobCommand implements Runnable {
 
     @Spec
@@ -51,6 +57,73 @@ public final class JobCommand implements Runnable {
     @Override
     public void run() {
         spec.commandLine().usage(System.out);
+    }
+
+    /** Runs a job and prints its job log. */
+    @Command(name = "run", description = "Run a job: COND, DISP, datasets, COBOL programs, utilities")
+    public static final class Run implements Callable<Integer> {
+
+        @Parameters(index = "0", paramLabel = "JOB", description = "JCL job file")
+        private Path job;
+
+        @Option(
+                names = "--datasets",
+                paramLabel = "DIR",
+                defaultValue = "datasets",
+                description = "Dataset root directory (default: datasets)")
+        private Path datasets;
+
+        @Option(
+                names = "--work",
+                paramLabel = "DIR",
+                defaultValue = "work",
+                description = "Directory for job output (default: work)")
+        private Path work;
+
+        @Option(
+                names = "--proclib",
+                paramLabel = "DIR",
+                description = "Procedure library directory (repeatable, searched in order)")
+        private List<Path> procedureLibraries = new ArrayList<>();
+
+        @Option(
+                names = "--programs",
+                paramLabel = "DIR",
+                description = "Directory or JAR of compiled programs (repeatable), after STEPLIB/JOBLIB")
+        private List<Path> programs = new ArrayList<>();
+
+        @Option(
+                names = "--legacy",
+                description = "Use CP932 for record data such as in-stream data")
+        private boolean legacy;
+
+        @Override
+        public Integer call() {
+            try {
+                String text = Files.readString(job, StandardCharsets.UTF_8);
+                JclJob expanded = new JclExpander(ProcedureLibrary.directories(procedureLibraries))
+                        .expand(text, job.toString());
+                JobRunner.Options options = new JobRunner.Options(
+                        datasets, work, programs,
+                        legacy ? Charset.forName("Windows-31J") : StandardCharsets.UTF_8,
+                        Clock.systemDefaultZone());
+                JobResult result = new JobRunner(options,
+                        List.of(new CobolProgramLauncher(), new Utilities())).run(expanded);
+                for (String log : List.of("JESMSGLG", "JESYSMSG")) {
+                    Files.readAllLines(result.directory().resolve(log), StandardCharsets.UTF_8)
+                            .forEach(System.out::println);
+                }
+                System.out.println();
+                System.out.println("Job output: " + result.directory());
+                return result.exitCode();
+            } catch (JclException e) {
+                System.err.println("jcobol: JCL error: " + e.getMessage());
+                return JobResult.FAILURE_EXIT_CODE;
+            } catch (IOException | RuntimeException e) {
+                System.err.println("jcobol: " + e.getMessage());
+                return JobResult.FAILURE_EXIT_CODE;
+            }
+        }
     }
 
     /** Expands a job like TYPRUN=SCAN and prints the expanded JCL and its steps. */

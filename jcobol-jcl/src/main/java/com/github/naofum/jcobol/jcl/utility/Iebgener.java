@@ -1,0 +1,115 @@
+/*
+ * Copyright 2026 Naofumi Fukue
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.github.naofum.jcobol.jcl.utility;
+
+import com.github.naofum.jcobol.jcl.exec.AllocatedDd;
+import com.github.naofum.jcobol.jcl.exec.Records;
+import com.github.naofum.jcobol.jcl.exec.StepContext;
+import com.github.naofum.jcobol.jcl.exec.StepProgram;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * IEBGENER: copies {@code SYSUT1} to {@code SYSUT2}. Only the copy without control statements
+ * ({@code SYSIN DD DUMMY}) is supported.
+ *
+ * <p>Records are read in the format of {@code SYSUT1} (in-stream data is {@code FB} 80) and
+ * written in the format of {@code SYSUT2}, which defaults to that of {@code SYSUT1}. A SYSOUT
+ * {@code SYSUT2} receives text lines without trailing spaces.
+ */
+final class Iebgener implements StepProgram {
+
+    static final int ERROR = 12;
+
+    @Override
+    public int run(StepContext context) throws IOException {
+        Optional<AllocatedDd> sysprint = context.dd("SYSPRINT");
+        List<String> messages = new ArrayList<>();
+        messages.add("DATA SET UTILITY - GENERATE");
+        int returnCode = copy(context, messages);
+        messages.add(returnCode == 0 ? "PROCESSING ENDED AT EOD" : "PROCESSING ENDED - RETURN CODE " + returnCode);
+        if (sysprint.isPresent() && !sysprint.get().dummy()) {
+            Files.write(sysprint.get().path(), messages, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+        return returnCode;
+    }
+
+    private static int copy(StepContext context, List<String> messages) throws IOException {
+        Optional<AllocatedDd> sysin = context.dd("SYSIN");
+        if (sysin.isPresent() && !sysin.get().dummy() && hasStatements(sysin.get())) {
+            messages.add("CONTROL STATEMENTS ARE NOT SUPPORTED; USE SYSIN DD DUMMY");
+            return ERROR;
+        }
+        Optional<AllocatedDd> input = context.dd("SYSUT1");
+        Optional<AllocatedDd> output = context.dd("SYSUT2");
+        if (input.isEmpty() || output.isEmpty()) {
+            messages.add((input.isEmpty() ? "SYSUT1" : "SYSUT2") + " DD STATEMENT MISSING");
+            return ERROR;
+        }
+        AllocatedDd from = input.get();
+        AllocatedDd to = output.get();
+        if (to.dummy()) {
+            return 0;
+        }
+        if (to.kind() == AllocatedDd.Kind.SYSOUT) {
+            List<byte[]> lines = new ArrayList<>();
+            for (byte[] record : records(from)) {
+                lines.add(Records.stripTrailing(record));
+            }
+            Records.write(to.path(), lines, null, 0, true);
+            return 0;
+        }
+        boolean outputFormat = to.recordFormat() != null || to.recordLength() > 0;
+        String format = to.recordFormat() != null ? to.recordFormat() : from.recordFormat();
+        int length = to.recordLength() > 0 ? to.recordLength() : from.recordLength();
+        if (!outputFormat && from.recordFormat() == null && from.kind() == AllocatedDd.Kind.DATASET) {
+            byte[] data = Files.readAllBytes(from.path());
+            Files.write(to.path(), data, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    to.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+            return 0;
+        }
+        Records.write(to.path(), records(from), format, length, to.append());
+        if (Records.family(format, length) != 'L') {
+            context.setRecordAttributes("SYSUT2", format, length);
+        }
+        return 0;
+    }
+
+    private static List<byte[]> records(AllocatedDd dd) throws IOException {
+        if (dd.dummy()) {
+            return List.of();
+        }
+        return Records.read(dd.path(), dd.recordFormat(), dd.recordLength());
+    }
+
+    private static boolean hasStatements(AllocatedDd sysin) throws IOException {
+        Path path = sysin.path();
+        for (byte[] record : Records.read(path, sysin.recordFormat(), sysin.recordLength())) {
+            if (Records.stripTrailing(record).length > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

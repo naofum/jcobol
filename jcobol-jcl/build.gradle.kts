@@ -15,6 +15,8 @@
  */
 
 dependencies {
+    implementation(project(":jcobol-runtime"))
+    testImplementation(project(":jcobol-compiler"))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.assertj.core)

@@ -1,8 +1,8 @@
-# JCL Job Runner (Design Draft)
+# JCL Job Runner
 
-> **Status: draft.** This document defines the planned scope of a local JCL job runner for
-> JCOBOL. Nothing described here is implemented yet. Sections marked *open* are still to be
-> decided.
+> **Status: phases 1 and 2 implemented** (parsing, procedure expansion, step execution,
+> `COND`, `DISP`, datasets, GDG, job log, `IEFBR14`, `IEBGENER`). Phases 3 and 4 are planned.
+> Sections marked *open* are still to be decided.
 
 ## Goals
 
@@ -30,18 +30,19 @@ The runner is a new module in this repository.
 
 ```text
 jcobol-jcl/          JCL engine
-  parser/            card reader, statements, continuation, in-stream data
-  expand/            symbolic substitution, procedure expansion, overrides
-  exec/              step execution, COND, DISP, catalog, temporary datasets, GDG
-  utility/           IEFBR14, IEBGENER (later: IDCAMS and SORT subsets)
+  com.github.naofum.jcobol.jcl           card reader, statements, symbolic substitution,
+                                         procedure expansion, overrides
+  com.github.naofum.jcobol.jcl.exec      step execution, COND, DISP, datasets, GDG, job log,
+                                         COBOL program launcher
+  com.github.naofum.jcobol.jcl.utility   IEFBR14, IEBGENER (later: IDCAMS and SORT subsets)
 jcobol-cli/          `jcobol job run` and `jcobol job expand` subcommands
-tools/mvs/           differential tests against MVS 3.8j (TK5 on Hercules)
+tools/mvs/           differential tests against MVS 3.8j (TK5 on Hercules), planned
 ```
 
-`jcobol-jcl` depends only on `jcobol-runtime`, not on the compiler. Programs are started
-through a small launcher interface (for example `ProgramLauncher`), with a JCOBOL
-implementation based on `CobolRuntime`. This keeps the engine testable and leaves the option
-of moving it to its own repository later.
+`jcobol-jcl` depends only on `jcobol-runtime`, not on the compiler. Programs are found
+through the `ProgramLauncher` interface; `CobolProgramLauncher` runs JCOBOL programs through
+`CobolRuntime`, and `Utilities` provides the built-in utilities. This keeps the engine testable
+and leaves the option of moving it to its own repository later.
 
 ## Input format
 
@@ -104,10 +105,11 @@ A job may contain up to 255 steps after expansion.
 | `DUMMY`, `DSN=NULLFILE` | Supported: empty input, discarded output |
 | `SYSOUT=class` / `SYSOUT=*` | Supported: written to the job spool |
 | `DSN=*.stepname.ddname`, `*.stepname.procstep.ddname` | Supported: backward reference |
-| `DCB=(RECFM=..,LRECL=..,BLKSIZE=..)` | Recorded; used by utilities and for in-stream data. `BLKSIZE` is ignored |
-| Concatenation (unnamed DD after a named DD) | Supported for input datasets |
-| `UNIT`, `VOL`, `SPACE`, `LABEL`, `RETPD`, `EXPDT` | Accepted and ignored |
-| `SUBSYS`, `UNIT=AFF`, `VOL=REF` | Not supported (error) |
+| `DCB=(RECFM=..,LRECL=..,BLKSIZE=..)`, or `RECFM=` and `LRECL=` directly | Recorded as dataset attributes (see [Record formats](#record-formats)); used by utilities and for in-stream data. `BLKSIZE` is ignored |
+| Concatenation (unnamed DD after a named DD) | Supported for input: the program reads a copy of all parts in order |
+| `UNIT`, `VOL`, `SPACE`, `LABEL`, `RETPD`, `EXPDT` | Accepted and ignored, except that directory blocks in `SPACE=(TRK,(p,s,dir))` or `DSNTYPE=PDS`/`LIBRARY` make a new dataset a PDS |
+| No `DSN`, `*`, `DUMMY`, or `SYSOUT` | A new temporary dataset |
+| `SUBSYS`, `DDNAME`, `UNIT=AFF`, `VOL=REF` | Not supported (error) |
 
 Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard input),
 `SYSOUT` (standard output of COBOL `DISPLAY`).
@@ -151,8 +153,8 @@ Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard 
 
 `COND=(code,operator[,stepname])` lists up to eight tests. **A test is true when
 `code operator RC` holds**, and a true test **bypasses** the step (on `EXEC`) or **ends the
-job** (on `JOB`). This inverted reading is the most common source of JCL mistakes, so the
-runner logs the decision.
+job** (on `JOB`). This inverted reading is the most common source of JCL mistakes; a bypassed
+step is logged with `IEF202I`.
 
 | Operator | Bypass when |
 |---|---|
@@ -166,11 +168,17 @@ runner logs the decision.
 Example: `COND=(4,LT)` bypasses the step if any earlier step ended with RC greater than 4.
 
 - Without `stepname`, a test is applied to every earlier step that ran.
-- Steps that were bypassed have no return code and are not tested.
+- `stepname` names an earlier job step; `stepname.procstep` names a step of a procedure. In a
+  procedure step, a plain name first refers to a step of the same procedure call. A name that
+  is not an earlier step is a JCL error before the job starts.
+- Steps that were bypassed or ended abnormally have no return code and are not tested.
 - `EVEN`: run the step even if an earlier step ended abnormally. `ONLY`: run the step only if an
   earlier step ended abnormally.
 - Without `EVEN` or `ONLY`, a step is bypassed after an abnormal end.
-- `JOB COND` is checked after each step, in addition to the step tests.
+- `JOB COND` is checked after each step. When a test is true, the remaining steps are not
+  executed, regardless of their own `COND`.
+- `RESTART=stepname` or `RESTART=stepname.procstep` on `JOB` starts at that step; earlier
+  steps are skipped and are not tested. `TYPRUN=SCAN` writes `JESJCL` and runs nothing.
 
 ## Program search order
 
@@ -180,29 +188,34 @@ For `EXEC PGM=name`:
 2. Program directories given on the command line (`--programs`).
 3. Built-in utilities (`IEFBR14`, `IEBGENER`, ...).
 
-A program library dataset maps to a directory of compiled JCOBOL classes (or a JAR). The
-program name is the COBOL `PROGRAM-ID`. A name that cannot be found ends the step abnormally
-(`S806`).
+A program library dataset maps to a directory of compiled JCOBOL classes or a JAR file. The
+program name is the COBOL `PROGRAM-ID`. Programs called with `CALL` are looked up on the same
+libraries. A name that cannot be found ends the step abnormally (`S806`, with `CSV003I`).
 
 ## Running a COBOL step
 
 | JCL | JCOBOL runtime |
 |---|---|
 | DD statement `NAME` | `CobolRuntime.setFileName("NAME", path)` for `SELECT ... ASSIGN TO NAME` |
-| `SYSIN` DD | standard input for `ACCEPT` |
-| `SYSOUT` DD | standard output for `DISPLAY`; without it, `DISPLAY` goes to the job log |
+| `SYSIN` DD | input lines for `ACCEPT` |
+| `SYSOUT` DD | output of `DISPLAY` and `DISPLAY UPON SYSERR`; without it, the spool file `<step>.SYSOUT` |
 | `PARM` | see [PARM](#parm) |
-| `RETURN-CODE` at `STOP RUN` / `GOBACK` | step return code (0-4095) |
-| Uncaught runtime error | abnormal end, reported as `U4038` |
+| `RETURN-CODE` at `STOP RUN` / `GOBACK` | step return code (modulo 4096) |
+| Uncaught runtime error | abnormal end, reported as `U4038`; the exception is written to the `DISPLAY` output |
 
-MVS device prefixes on `ASSIGN` names (`UT-S-NAME`, `S-NAME`) are resolved to the DD name
-`NAME`. *(Runtime change required.)*
+MVS device prefixes on `ASSIGN` names (`UT-S-NAME`, `S-NAME`, `UT-NAME`, `DA-S-NAME`) are
+resolved to the DD name `NAME` when that name is mapped and the full name is not.
+
+`DISP=MOD` on an existing dataset makes `OPEN OUTPUT` append (`CobolRuntime.setAppendOutput`).
+
+`EXTERNAL` items are reset for each step, as each step is a new run unit.
 
 ### PARM
 
 - The text is available to `ACCEPT ... FROM COMMAND-LINE`.
-- If the main program has `PROCEDURE DIVISION USING`, it receives the MVS layout: a binary
-  halfword length followed by the text. *(Runtime change required.)*
+- If the main program has `PROCEDURE DIVISION USING`, its first parameter receives the MVS
+  layout: a binary halfword length followed by the text.
+- `PARM=(A,B)` passes `A,B`. Enclosing apostrophes are removed. The limit is 100 characters.
 
 ## Dataset mapping
 
@@ -214,18 +227,20 @@ All datasets live under one **dataset root** directory (`--datasets`, default
 | `DSN=A.B.C` (sequential) | `<root>/A.B.C` (file) |
 | `DSN=A.B.LIB` (PDS) | `<root>/A.B.LIB/` (directory) |
 | `DSN=A.B.LIB(MEMBER)` | `<root>/A.B.LIB/MEMBER` |
-| `DSN=A.B.GDG(+1)`, `(0)`, `(-1)` | `<root>/A.B.GDG.GnnnnV00`, generation resolved at job start |
-| `DSN=&&TEMP` | `<job work>/TEMP`, deleted at end of job |
+| `DSN=A.B.GDG(+1)`, `(0)`, `(-1)` | `<root>/A.B.GDG.GnnnnV00`, generation resolved once per job |
+| `DSN=A.B.GDG` (GDG base, input) | All generations, newest first, as a concatenation |
+| `DSN=&&TEMP`, `DSN=&TEMP` | A file in the job's work directory, deleted at end of job |
 | Procedure library | `--proclib` directories; member `NAME` is file `NAME` or `NAME.jcl` |
 
 Flat names avoid conflicts between a dataset and a qualifier prefix (for example `A.B` and
 `A.B.C` can both exist).
 
-- The **catalog** is the set of datasets present under the root. `CATLG` and `KEEP` both keep
-  the file; `UNCATLG` keeps it. *(Open: whether to track catalog state separately.)*
-- A GDG base is defined by a file `<root>/A.B.GDG.gdg` that records the generation limit and
-  whether old generations are deleted (`SCRATCH`). Relative generations are resolved once per
-  job, as on MVS.
+- The **catalog** is the set of datasets present under the root. `CATLG`, `KEEP`, and
+  `UNCATLG` all keep the file. *(Open: whether to track catalog state separately.)*
+- A GDG base is defined by a file `<root>/A.B.GDG.gdg` containing `LIMIT=n` (default 255).
+  Relative generations are resolved once per job, as on MVS: `(+1)` in two steps of a job is
+  the same dataset. When a new generation is cataloged, the oldest generations beyond the
+  limit are deleted (`NOSCRATCH` is not modeled).
 
 ### Record formats
 
@@ -233,11 +248,17 @@ Flat names avoid conflicts between a dataset and a qualifier prefix (for example
 |---|---|
 | `F`, `FB` | Fixed-length records, no separators (JCOBOL fixed sequential) |
 | `V`, `VB` | JCOBOL variable records with a 2-byte length prefix. **Differs from the MVS RDW (4 bytes).** |
-| *(none)* | As written by the program |
+| *(none)*, `U` | Text lines, as written by the program |
 
-In-stream data (`DD *`, `DD DATA`) is written to a temporary dataset of 80-byte fixed records
-(`RECFM=FB,LRECL=80`) unless `DCB` gives another `LRECL`. `SYSIN` read by `ACCEPT` uses the same
-records as input lines.
+The record format and length of a dataset are kept in `<root>/.attributes/NAME`, as MVS keeps
+them in the dataset label. They are set from `DCB` (or `RECFM=`/`LRECL=`) when the dataset is
+created, or from the format a utility wrote, and are used when a later DD statement does not
+code them.
+
+In-stream data (`DD *`, `DD DATA`) is written to a temporary file of 80-byte fixed records
+(`RECFM=FB,LRECL=80`) unless `DCB` gives another `LRECL`. `SYSIN` read by `ACCEPT` gets the
+records as input lines. A dataset read by `ACCEPT` is split into records by its record format,
+or read as text lines when it has none.
 
 ## DISP
 
@@ -247,8 +268,8 @@ disposition is the normal disposition.
 
 | Status | Behavior |
 |---|---|
-| `NEW` | The dataset must not exist; it is created empty. A conflict is a JCL error. |
-| `OLD` | Must exist. Exclusive use is not enforced. |
+| `NEW` | The dataset must not exist; it is created empty. A conflict is a JCL error (`IEF253I`). |
+| `OLD` | Must exist (`IEF212I` otherwise). Exclusive use is not enforced. |
 | `SHR` | Must exist. |
 | `MOD` | Created if missing; output is appended. |
 
@@ -257,16 +278,21 @@ disposition is the normal disposition.
 | `KEEP`, `CATLG` | File kept |
 | `DELETE` | File deleted |
 | `UNCATLG` | File kept *(see the open catalog question)* |
-| `PASS` | Kept for later steps; disposed of at job end (temporary datasets are deleted) |
+| `PASS` | Kept for later steps |
 
-The abnormal disposition applies when the step ends abnormally.
+- The abnormal disposition applies when the step ends abnormally.
+- For a temporary dataset, `KEEP`, `CATLG`, and `UNCATLG` become `PASS`.
+- At job end, passed datasets that no step received are deleted if they are temporary or were
+  created in the job, and kept otherwise.
+- A JCL error during allocation removes the datasets the step had already created, and ends the
+  job (`IEF453I`).
 
 ## Utilities
 
 | Program | Scope |
 |---|---|
 | `IEFBR14` | Does nothing; RC 0. Used for `DISP` processing. |
-| `IEBGENER` | Copies `SYSUT1` to `SYSUT2` with `SYSIN DUMMY`. `SYSPRINT` receives messages. Control statements (`GENERATE`, `RECORD`) are a later phase. |
+| `IEBGENER` | Copies `SYSUT1` to `SYSUT2` with `SYSIN DUMMY` (RC 12 if `SYSIN` has control statements or a DD is missing). Records are read in the format of `SYSUT1` and written in the format of `SYSUT2`, which defaults to that of `SYSUT1`. A SYSOUT `SYSUT2` receives text lines. `SYSPRINT` receives messages. Control statements (`GENERATE`, `RECORD`) are a later phase. |
 | `IDCAMS` | Later phase: `DELETE`, `DEFINE CLUSTER` (mapped to JCOBOL indexed files), `REPRO`, `SET MAXCC`. |
 | `SORT` / `ICEMAN` | Later phase: a DFSORT subset (`SORT FIELDS`, `INCLUDE`/`OMIT`, `OUTREC`) using `CobolSort`. |
 
@@ -276,32 +302,46 @@ Each run writes a job directory:
 
 ```text
 <work>/<jobname>.<jobid>/
-  JESJCL      expanded JCL with statement numbers
-  JESMSGLG    step messages
-  <step>.<ddname>   SYSOUT datasets
+  JESJCL            expanded JCL with statement numbers
+  JESMSGLG          job start and end, abnormal ends (with times)
+  JESYSMSG          step allocation, completion, and disposition messages
+  <step>.<ddname>   SYSOUT datasets; <step>.SYSOUT also receives DISPLAY without a SYSOUT DD
 ```
 
-Messages follow the MVS form so that they can be compared with MVS output:
+Job identifiers count up from the highest `JOBnnnnn` directory in the work directory. The
+job's temporary datasets and in-stream data live in `temp/` and are deleted at job end.
+
+Messages follow the MVS form so that they can be compared with MVS output. For a procedure
+step, `stepname` is shown as `procstep stepname`, as on MVS.
 
 | Message | Meaning |
 |---|---|
+| `IEF236I ALLOC. FOR jobname stepname` | Step allocation |
 | `IEF142I jobname stepname - STEP WAS EXECUTED - COND CODE nnnn` | Normal step end |
-| `IEF202I jobname stepname - STEP WAS NOT RUN BECAUSE OF CONDITION CODES` | Step bypassed |
-| `IEF272I jobname stepname - STEP WAS NOT EXECUTED` | Step bypassed |
-| `IEF285I dsname disposition` | `KEPT`, `DELETED`, `CATALOGED`, `PASSED`, ... |
-| `IEF450I jobname stepname - ABEND=Sxxx Uxxxx` | Abnormal end |
+| `IEF202I jobname stepname - STEP WAS NOT RUN BECAUSE OF CONDITION CODES` | Step bypassed by `COND` |
+| `IEF272I jobname stepname - STEP WAS NOT EXECUTED.` | Step not run |
+| `IEF285I   dsname disposition` | `KEPT`, `DELETED`, `CATALOGED`, `UNCATALOGED`, `PASSED` |
+| `IEF450I jobname stepname - ABEND=Sxxx Uxxxx REASON=00000000` | Abnormal end |
+| `CSV003I REQUESTED MODULE name NOT FOUND` | Program not found (`S806`) |
+| `IEF212I jobname stepname ddname - DATA SET NOT FOUND` | `OLD`/`SHR` dataset missing |
+| `IEF253I jobname stepname ddname - DUPLICATE NAME ON DIRECT ACCESS VOLUME` | `NEW` dataset exists |
+| `IEF453I jobname - JOB FAILED - JCL ERROR` | The job ended because of a JCL error |
 
-The JCL error messages use the runner's own codes; they are not modeled on MVS `IEFC` messages.
+Temporary datasets are shown with MVS-style names: `SYSyyddd.Thhmmss.RA000.jobname.name`.
+Other JCL errors are reported as `JCL ERROR - text`; they are not modeled on MVS `IEFC`
+messages. Errors found by `expand` (and invalid `COND` or `RESTART`) stop the job before it
+starts.
 
 ## Command line
 
 ```text
-jcobol job run    JOB.jcl [--datasets DIR] [--proclib DIR]... [--programs DIR]... [--work DIR]
+jcobol job run    JOB.jcl [--datasets DIR] [--work DIR] [--proclib DIR]... [--programs DIR]... [--legacy]
 jcobol job expand JOB.jcl [--proclib DIR]...
 ```
 
-- `run` exits with the highest step return code (capped at 255 for the process exit code), or
-  a nonzero code for a JCL error or abnormal end. The full code is in the job log.
+- `run` prints `JESMSGLG` and `JESYSMSG` and exits with the highest step return code (capped
+  at 254), or 255 for a JCL error or an abnormal end. The full codes are in the job log.
+  Defaults: `--datasets datasets`, `--work work`. `--legacy` writes in-stream data in CP932.
 - `expand` prints the expanded JCL, like `TYPRUN=SCAN`.
 
 ## Testing strategy
@@ -327,12 +367,18 @@ standardized language. Tests come from three sources:
 - Exclusive use of `OLD` datasets is not enforced.
 - Abnormal ends of COBOL programs are reported as `U4038`; system completion codes such as
   `S0C7` are not reproduced.
-- Message texts outside the table above are not modeled.
+- Message texts outside the table above are not modeled; `IEF237I`, `IEF373I`, and `IEF374I`
+  (unit allocation and step times) are not written.
+- A SYSOUT dataset written by a COBOL program through an `FD` holds the records as the
+  program wrote them; only utilities write SYSOUT as text lines.
+- Concatenated DD statements are copied into one file before the step; output to a
+  concatenation goes to that copy.
+- GDG bases have only `LIMIT`; `NOSCRATCH`, `EMPTY`, and model DSCBs are not modeled.
 
 ## Phases
 
-1. Parser, symbolic substitution, procedure expansion, `jcobol job expand`.
+1. Parser, symbolic substitution, procedure expansion, `jcobol job expand`. *(Done.)*
 2. Step execution with JCOBOL programs, `COND`, `DISP`, catalog, temporary datasets, GDG, job
-   log, `IEFBR14`, `IEBGENER`.
+   log, `IEFBR14`, `IEBGENER`. *(Done.)*
 3. Differential test harness against MVS 3.8j.
 4. `IDCAMS` and `SORT` subsets.

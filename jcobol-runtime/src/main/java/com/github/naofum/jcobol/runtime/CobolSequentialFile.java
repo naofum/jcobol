@@ -206,7 +206,9 @@ public final class CobolSequentialFile implements AutoCloseable {
             output = new java.io.BufferedOutputStream(Files.newOutputStream(
                     path,
                     StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING,
+                    CobolRuntime.appendsOutput(path)
+                            ? StandardOpenOption.APPEND
+                            : StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE));
             return CobolFileStatus.OK;
         } catch (IOException | RuntimeException e) {

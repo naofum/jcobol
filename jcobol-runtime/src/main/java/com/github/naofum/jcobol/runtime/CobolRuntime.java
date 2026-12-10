@@ -64,6 +64,7 @@ public final class CobolRuntime {
     private static final ThreadLocal<BufferedReader> REQUEST_IN =
             new ThreadLocal<>();
     private static final Map<String, String> FILE_NAMES = new ConcurrentHashMap<>();
+    private static final java.util.Set<String> APPEND_OUTPUT = ConcurrentHashMap.newKeySet();
     private static final ThreadLocal<Boolean> INPUT_BOM_PENDING =
             ThreadLocal.withInitial(() -> true);
 
@@ -370,7 +371,8 @@ public final class CobolRuntime {
      * with that name (or {@code DD_<name>}); otherwise the name itself is used as the path.
      */
     public static String resolveFileName(String name) {
-        String value = FILE_NAMES.get(name.toUpperCase(Locale.ROOT));
+        String key = name.toUpperCase(Locale.ROOT);
+        String value = FILE_NAMES.get(key);
         if (value != null) {
             return value;
         }
@@ -378,8 +380,29 @@ public final class CobolRuntime {
         if (value == null || value.isEmpty()) {
             value = System.getenv(name);
         }
+        if (value == null || value.isEmpty()) {
+            String ddName = mvsDdName(key);
+            if (ddName != null) {
+                value = FILE_NAMES.get(ddName);
+                if (value == null) {
+                    value = System.getenv("DD_" + ddName);
+                }
+            }
+        }
         return value == null || value.isEmpty() ? name : value;
     }
+
+    /**
+     * The ddname in an MVS assignment name such as {@code UT-S-INFILE}, {@code S-INFILE}, or
+     * {@code UT-INFILE}, or {@code null} when the name has no such prefix.
+     */
+    static String mvsDdName(String name) {
+        java.util.regex.Matcher matcher = MVS_ASSIGNMENT.matcher(name);
+        return matcher.matches() ? matcher.group(1) : null;
+    }
+
+    private static final java.util.regex.Pattern MVS_ASSIGNMENT = java.util.regex.Pattern.compile(
+            "(?:[A-Z0-9]+-)*?(?:UT|DA|S|AS)-([A-Z@#$][A-Z0-9@#$]{0,7})");
 
     /** Overrides the path of an unquoted ASSIGN name for the current JVM. */
     public static void setFileName(String name, String path) {
@@ -388,6 +411,25 @@ public final class CobolRuntime {
 
     public static void clearFileNames() {
         FILE_NAMES.clear();
+        APPEND_OUTPUT.clear();
+    }
+
+    /**
+     * Makes {@code OPEN OUTPUT} of a sequential file at this path append instead of replacing
+     * the file, as for an MVS dataset allocated with {@code DISP=MOD}.
+     */
+    public static void setAppendOutput(Path path) {
+        APPEND_OUTPUT.add(path.toAbsolutePath().normalize().toString());
+    }
+
+    public static boolean appendsOutput(Path path) {
+        return !APPEND_OUTPUT.isEmpty()
+                && APPEND_OUTPUT.contains(path.toAbsolutePath().normalize().toString());
+    }
+
+    /** The Java class name generated for a COBOL program name. */
+    public static String programClassName(String programId) {
+        return className(programId);
     }
 
     public static CobolProgram load(String programId) {
@@ -406,15 +448,29 @@ public final class CobolRuntime {
 
     public static CobolProgram load(Path classesDir, String programId) {
         Objects.requireNonNull(classesDir, "classesDir");
+        return load(java.util.List.of(classesDir), programId);
+    }
+
+    /**
+     * Loads a program from a class path of directories and JAR files. Programs it calls are
+     * looked up on the same class path.
+     */
+    public static CobolProgram load(java.util.List<Path> classPath, String programId) {
+        Objects.requireNonNull(classPath, "classPath");
         Objects.requireNonNull(programId, "programId");
         clearCalledPrograms();
+        Path current = null;
         try {
-            URL[] urls = {classesDir.toUri().toURL()};
+            URL[] urls = new URL[classPath.size()];
+            for (int index = 0; index < urls.length; index++) {
+                current = classPath.get(index);
+                urls[index] = current.toUri().toURL();
+            }
             URLClassLoader loader = new URLClassLoader(urls, CobolRuntime.class.getClassLoader());
             CALL_LOADER.set(loader);
             return instantiate(className(programId), loader);
         } catch (MalformedURLException e) {
-            throw new IllegalArgumentException("Invalid classes directory: " + classesDir, e);
+            throw new IllegalArgumentException("Invalid classes directory: " + current, e);
         } catch (ClassNotFoundException e) {
             throw new IllegalArgumentException("Unknown COBOL program: " + programId, e);
         }

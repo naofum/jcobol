@@ -5,7 +5,7 @@
 - [NIST COBOL85 results](nist.md)
 - [Compiler and Gradle tools](compiler-tools.md)
 - [Japanese text and encoding](japanese-encoding.md)
-- [JCL job runner (design draft)](jcl.md)
+- [JCL job runner](jcl.md)
 - [Third-party notices](../THIRD-PARTY-NOTICES.md)
 - [CICS browser demo](../examples/cics/README.md)
 - [Contributing](../CONTRIBUTING.md)
