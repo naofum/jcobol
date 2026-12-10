@@ -21,6 +21,7 @@ include(
     "jcobol-runtime",
     "jcobol-compiler",
     "jcobol-cics-servlet",
+    "jcobol-jcl",
     "jcobol-cli",
     "jcobol-benchmarks",
     "jcobol-gradle-plugin",

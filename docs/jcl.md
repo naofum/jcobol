@@ -61,7 +61,10 @@ of moving it to its own repository later.
 
 - **Continuation**: an operand field that ends with a comma continues on the next card, which
   starts with `//` and has its continued text in columns 4-16. A quoted string may run to
-  column 71 and continue in column 16 of the next card.
+  column 71 and continue in column 16 of the next card. A nonblank column 72 without a
+  trailing comma continues only the comment field; the next card is skipped.
+- In-stream data that follows an `EXEC` or `DD` statement without a `DD *` statement gets an
+  implicit `//SYSIN DD *`.
 - Names are 1-8 characters, alphanumeric or national (`$`, `#`, `@`), starting with a letter or
   national character.
 
@@ -115,10 +118,21 @@ Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard 
   procedures (members of a procedure library directory) are supported.
 - Procedures cannot call other procedures (MVS 3.8j rule). A nested call is an error.
 - Overrides:
+  - `PARM=` without a step name applies to the first procedure step and removes `PARM` from
+    the other steps. `COND=` and the other EXEC parameters without a step name apply to all
+    steps. `PARM.procstep=` applies to one step.
+  - A keyword on the calling `EXEC` that is neither an EXEC parameter nor a symbolic parameter
+    of the procedure is a JCL error.
   - `//procstep.ddname DD ...` modifies or adds a DD in a procedure step. Parameters given
     on the override replace those in the procedure; a parameter with an empty value
-    (`UNIT=`) removes it.
-  - Overrides must follow the order of the procedure steps.
+    (`UNIT=`) removes it. A new data source (`*`, `DUMMY`, `DSN=`, `SYSOUT=`) replaces the
+    old one.
+  - An unqualified `//ddname DD` applies to the step of the previous override, or to the
+    first procedure step.
+  - Unnamed DD statements after an override modify the concatenated DD statements by
+    position; extra ones are added to the concatenation.
+  - Overrides must follow the order of the procedure steps, and within a step the order of
+    its DD statements. DD statements that are not in the step are added after its last DD.
 
 ## Symbolic parameters
 
@@ -126,9 +140,12 @@ Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard 
   statement, or by the default on the `PROC` statement.
 - A period ends a symbolic name: `&LIB..LOAD` becomes `MY.LOAD` when `LIB=MY`.
 - `&&NAME` is a temporary dataset name, not a symbolic parameter.
-- A symbolic parameter without a value and without a default is replaced by nothing; if this
-  leaves an invalid statement, the job fails with a JCL error.
-- Values containing special characters must be quoted on `EXEC`.
+- Text inside apostrophes is not substituted.
+- Values containing special characters must be quoted on `EXEC`; the enclosing apostrophes
+  are removed before substitution.
+- A symbolic parameter without a value in `DSN=` names a temporary dataset (`DSN=&TEMP`).
+  Anywhere else it is a JCL error.
+- A substituted statement is listed with an `IEF653I SUBSTITUTION JCL` line.
 
 ## COND evaluation
 

@@ -1,0 +1,108 @@
+/*
+ * Copyright 2026 Naofumi Fukue
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.github.naofum.jcobol.cli;
+
+import com.github.naofum.jcobol.jcl.JclDd;
+import com.github.naofum.jcobol.jcl.JclException;
+import com.github.naofum.jcobol.jcl.JclExpander;
+import com.github.naofum.jcobol.jcl.JclJob;
+import com.github.naofum.jcobol.jcl.JclStep;
+import com.github.naofum.jcobol.jcl.ProcedureLibrary;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Spec;
+import picocli.CommandLine.Model.CommandSpec;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+
+/**
+ * JCL job commands.
+ */
+@Command(
+        name = "job",
+        description = "Work with MVS-compatible JCL jobs",
+        subcommands = {JobCommand.Expand.class})
+public final class JobCommand implements Runnable {
+
+    @Spec
+    private CommandSpec spec;
+
+    @Override
+    public void run() {
+        spec.commandLine().usage(System.out);
+    }
+
+    /** Expands a job like TYPRUN=SCAN and prints the expanded JCL and its steps. */
+    @Command(name = "expand", description = "Expand procedures and print the job (no execution)")
+    public static final class Expand implements Callable<Integer> {
+
+        @Parameters(index = "0", paramLabel = "JOB", description = "JCL job file")
+        private Path job;
+
+        @Option(
+                names = "--proclib",
+                paramLabel = "DIR",
+                description = "Procedure library directory (repeatable, searched in order)")
+        private List<Path> procedureLibraries = new ArrayList<>();
+
+        @Override
+        public Integer call() {
+            try {
+                String text = Files.readString(job, StandardCharsets.UTF_8);
+                JclJob expanded = new JclExpander(ProcedureLibrary.directories(procedureLibraries))
+                        .expand(text, job.toString());
+                print(expanded, System.out);
+                return 0;
+            } catch (JclException e) {
+                System.err.println("jcobol: JCL error: " + e.getMessage());
+                return 8;
+            } catch (IOException | RuntimeException e) {
+                System.err.println("jcobol: " + e.getMessage());
+                return 1;
+            }
+        }
+
+        static void print(JclJob job, PrintStream out) {
+            job.listing().forEach(out::println);
+            out.println();
+            out.println("JOB " + job.name() + ": " + job.steps().size() + " step(s)");
+            for (JclStep step : job.steps()) {
+                String program = step.program() == null ? "" : step.program();
+                String procedure = step.procName() == null ? "" : "  (PROC " + step.procName() + ")";
+                out.println(String.format("  %-17s PGM=%-8s%s", step.displayName(), program, procedure)
+                        .stripTrailing());
+                for (JclDd dd : step.dds()) {
+                    for (int index = 0; index < dd.parts().size(); index++) {
+                        JclDd.Part part = dd.parts().get(index);
+                        String label = index == 0 ? dd.name() : "";
+                        String data = part.data().isEmpty()
+                                ? ""
+                                : "  [" + part.data().size() + " record(s)]";
+                        out.printf("    %-8s %s%s%n", label, part.parameters().toText(), data);
+                    }
+                }
+            }
+        }
+    }
+}

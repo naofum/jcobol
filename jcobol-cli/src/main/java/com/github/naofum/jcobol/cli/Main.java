@@ -28,7 +28,8 @@ import picocli.CommandLine.Model.CommandSpec;
         mixinStandardHelpOptions = true,
         version = "0.1.0-SNAPSHOT",
         description = "COBOL-85 subset to JVM bytecode (PoC)",
-        subcommands = {CompileCommand.class, RunCommand.class, MigrateCommand.class})
+        subcommands = {
+                CompileCommand.class, RunCommand.class, MigrateCommand.class, JobCommand.class})
 public final class Main implements Runnable {
 
     @Spec

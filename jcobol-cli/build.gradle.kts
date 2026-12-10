@@ -35,6 +35,7 @@ distributions {
 dependencies {
     implementation(project(":jcobol-compiler"))
     implementation(project(":jcobol-runtime"))
+    implementation(project(":jcobol-jcl"))
     implementation(libs.picocli)
     runtimeOnly(libs.h2)
 
