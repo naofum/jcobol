@@ -17,6 +17,7 @@ package com.github.naofum.jcobol.jcl.exec;
 
 import java.io.OutputStream;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.nio.charset.Charset;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -37,6 +38,8 @@ public final class StepContext {
     private final List<Path> libraries;
     private final Charset dataCharset;
     private final OutputStream display;
+    private final DatasetStore datasets;
+    private final LocalDateTime time;
 
     public StepContext(
             String jobName,
@@ -46,6 +49,19 @@ public final class StepContext {
             List<Path> libraries,
             Charset dataCharset,
             OutputStream display) {
+        this(jobName, stepName, parm, dds, libraries, dataCharset, display, null, LocalDateTime.now());
+    }
+
+    public StepContext(
+            String jobName,
+            String stepName,
+            String parm,
+            Map<String, AllocatedDd> dds,
+            List<Path> libraries,
+            Charset dataCharset,
+            OutputStream display,
+            DatasetStore datasets,
+            LocalDateTime time) {
         this.jobName = Objects.requireNonNull(jobName, "jobName");
         this.stepName = stepName == null ? "" : stepName;
         this.parm = parm == null ? "" : parm;
@@ -53,6 +69,35 @@ public final class StepContext {
         this.libraries = List.copyOf(libraries);
         this.dataCharset = Objects.requireNonNull(dataCharset, "dataCharset");
         this.display = Objects.requireNonNull(display, "display");
+        this.datasets = datasets;
+        this.time = Objects.requireNonNull(time, "time");
+    }
+
+    /** The dataset store, for utilities that use dataset names; {@code null} when not available. */
+    public DatasetStore datasets() {
+        return datasets;
+    }
+
+    /**
+     * Reports the release of a dataset that the program allocated dynamically by name, as MVS
+     * writes {@code IEF285I dsname KEPT} to the job log.
+     */
+    public void dynamicallyAllocated(String datasetName) {
+        if (systemLog != null) {
+            systemLog.accept(String.format("IEF285I   %-44s %s", datasetName, "KEPT"));
+        }
+    }
+
+    /** Sets the receiver of job log messages written while the step runs. */
+    public void setSystemLog(java.util.function.Consumer<String> log) {
+        this.systemLog = log;
+    }
+
+    private java.util.function.Consumer<String> systemLog;
+
+    /** The time the step started, for utility page headers. */
+    public LocalDateTime time() {
+        return time;
     }
 
     public String jobName() {

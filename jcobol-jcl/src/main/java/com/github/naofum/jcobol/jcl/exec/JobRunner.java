@@ -416,7 +416,8 @@ public final class JobRunner {
                 }
                 try (LazyFile display = new LazyFile(() -> spool(step, "SYSOUT"))) {
                     StepContext context = new StepContext(job.name(), step.displayName(), parm, dds,
-                            libraries, options.dataCharset(), display);
+                            libraries, options.dataCharset(), display, store, LocalDateTime.now(options.clock()));
+                    context.setSystemLog(this::system);
                     try {
                         returnCode = found.get().run(context) & MAX_RETURN_CODE;
                     } catch (StepAbendException e) {
@@ -756,8 +757,10 @@ public final class JobRunner {
         private AllocatedDd combine(String ddName, List<Allocation> parts) throws IOException {
             Allocation first = parts.get(0);
             if (parts.size() == 1) {
+                Dataset dataset = first.dataset();
+                String datasetName = dataset != null && !dataset.temporary() ? dataset.key() : null;
                 return new AllocatedDd(ddName, first.kind(), first.programPath(), first.recordFormat(),
-                        first.recordLength(), first.lines(), first.append());
+                        first.recordLength(), first.lines(), first.append(), datasetName);
             }
             Path path = tempFile("concat");
             Files.createFile(path);
@@ -774,7 +777,7 @@ public final class JobRunner {
                 }
             }
             return new AllocatedDd(ddName, AllocatedDd.Kind.DATASET, path, first.recordFormat(),
-                    first.recordLength(), inStream ? lines : null, false);
+                    first.recordLength(), inStream ? lines : null, false, null);
         }
 
         private void undo(Map<String, List<Allocation>> allocations) throws IOException {

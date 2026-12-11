@@ -30,6 +30,8 @@ import java.util.Objects;
  * @param recordLength {@code LRECL} from the DD statement, or 0
  * @param lines in-stream data records when every part is in-stream data, otherwise {@code null}
  * @param append true when output is appended ({@code DISP=MOD} on an existing dataset)
+ * @param datasetName the cataloged dataset name, or {@code null} for temporary datasets, in-stream
+ *     data, DUMMY, SYSOUT, and concatenations
  */
 public record AllocatedDd(
         String name,
@@ -38,7 +40,8 @@ public record AllocatedDd(
         String recordFormat,
         int recordLength,
         List<String> lines,
-        boolean append) {
+        boolean append,
+        String datasetName) {
 
     /** What a DD statement refers to. */
     public enum Kind {

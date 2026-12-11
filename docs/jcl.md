@@ -1,8 +1,8 @@
 # JCL Job Runner
 
-> **Status: phases 1 and 2 implemented** (parsing, procedure expansion, step execution,
-> `COND`, `DISP`, datasets, GDG, job log, `IEFBR14`, `IEBGENER`). Phases 3 and 4 are planned.
-> Sections marked *open* are still to be decided.
+> **Status: implemented** (parsing, procedure expansion, step execution, `COND`, `DISP`,
+> datasets, GDG, job log, `IEFBR14`, `IEBGENER`, `IDCAMS` and `SORT` subsets), with differential
+> tests against MVS 3.8j. Sections marked *open* are still to be decided.
 
 ## Goals
 
@@ -298,8 +298,49 @@ disposition is the normal disposition.
 |---|---|
 | `IEFBR14` | Does nothing; RC 0. Used for `DISP` processing. |
 | `IEBGENER` | Copies `SYSUT1` to `SYSUT2` with `SYSIN DUMMY` (RC 12 if `SYSIN` has control statements or a DD is missing). Records are read in the format of `SYSUT1` and written in the format of `SYSUT2`, which defaults to that of `SYSUT1`. A SYSOUT `SYSUT2` receives text lines. `SYSPRINT` receives messages. Control statements (`GENERATE`, `RECORD`) are a later phase. |
-| `IDCAMS` | Later phase: `DELETE`, `DEFINE CLUSTER` (mapped to JCOBOL indexed files), `REPRO`, `SET MAXCC`. |
-| `SORT` / `ICEMAN` | Later phase: a DFSORT subset (`SORT FIELDS`, `INCLUDE`/`OMIT`, `OUTREC`) using `CobolSort`. |
+| `IDCAMS` | See [IDCAMS](#idcams). |
+| `SORT` / `ICEMAN` / `DFSORT` | See [SORT](#sort). |
+
+### IDCAMS
+
+Commands are read from `SYSIN` (columns 1-72, continued with `-` or `+`, `/* */` comments) and
+listed in `SYSPRINT` with MVS 3.8j messages. The step return code is the highest condition code
+(`MAXCC`).
+
+| Command | Support |
+|---|---|
+| `DELETE name [CLUSTER\|NONVSAM\|GDG] [PURGE] [FORCE]`, `DELETE (n1 n2)`, `*` in a qualifier | Deletes datasets, clusters (with their index files), and GDG bases. A GDG with generations needs `FORCE`, which deletes them too. Not found: `IDC3012I`, CC 8. |
+| `DEFINE CLUSTER (NAME() INDEXED\|NONINDEXED KEYS(len off) RECORDSIZE(avg max) ...) [DATA(...)]` | A KSDS is a JCOBOL indexed file (`ORGANIZATION INDEXED` in COBOL); an ESDS is a fixed-length sequential file of `max` bytes. Space, volume, and other parameters are ignored. Duplicate: `IDC3013I`, CC 12. |
+| `DEFINE GDG (NAME() LIMIT(n) [SCRATCH\|NOSCRATCH])` | Writes the GDG base file `NAME.gdg`. |
+| `REPRO INFILE()\|INDATASET() OUTFILE()\|OUTDATASET() [FROMKEY() TOKEY() SKIP() COUNT() REPLACE]` | Copies between sequential datasets and clusters. Into a KSDS, keys must ascend (`IDC3314I`, CC 8); existing keys are replaced with `REPLACE` (`IDC3308I` otherwise). |
+| `PRINT INFILE()\|INDATASET() [CHARACTER\|HEX\|DUMP] [SKIP() COUNT() FROMKEY() TOKEY()]` | Lists records with `KEY OF RECORD`, `RBA OF RECORD`, or `RECORD SEQUENCE NUMBER`. |
+| `SET MAXCC\|LASTCC = n`, `IF LASTCC\|MAXCC op n THEN ... [ELSE ...]`, `DO ... END` | As on MVS; `MAXCC` 16 ends the command stream (`IDC3207I`). |
+| Other verbs (`LISTCAT`, `ALTER`, `VERIFY`, ...) | CC 12 with `JCOBOL IDCAMS DOES NOT SUPPORT verb`; unknown verbs give `IDC3219I`. |
+
+The cluster organization and key are kept with the dataset attributes
+(`<root>/.attributes/NAME`). `DUMP` and `HEX` show the local (ASCII or CP932) bytes, not EBCDIC.
+
+### SORT
+
+A DFSORT subset, for programs named `SORT`, `ICEMAN`, or `DFSORT`. Messages are DFSORT-style
+`ICE` messages in `SYSOUT`; errors end with RC 16. `SORTWKnn` and `SORTLIB` are allocated but
+not used.
+
+| Statement | Support |
+|---|---|
+| `SORT FIELDS=(p,l,f,o,...)` / `FIELDS=(p,l,o,...),FORMAT=f` / `FIELDS=COPY` | Formats `CH`, `BI`, `FI`, `ZD`, `PD`; order `A`/`D`. The sort is stable. |
+| `MERGE FIELDS=(...)` | Merges `SORTIN01`-`SORTIN99`. |
+| `OPTION COPY,SKIPREC=n,STOPAFT=n` | |
+| `INCLUDE COND=(...)`, `OMIT COND=(...)` | `p,l,f,op,constant` (`C'..'`, `X'..'`, or a number for numeric formats) or `p,l,f,op,p,l,f`, with `AND`/`&`, `OR`/`\|`, and parentheses. |
+| `INREC`/`OUTREC FIELDS=` or `BUILD=` | `p,l`, `p` (to the end), `c:` (column), `nX`, `nZ`, `nC'..'`, `X'..'`. Editing (`EDIT=`, conversions) is not supported. |
+| `SUM FIELDS=(p,l,f,...)`, `SUM FIELDS=NONE` | Keeps the first record of each key. |
+| `OUTFIL FNAMES=,INCLUDE=,OMIT=,SAVE,BUILD=` | Writes groups to other DD statements. |
+| `RECORD`, `END`, `ALTSEQ`, `DEBUG` | Accepted and ignored. |
+
+Records are read in the format of `SORTIN`; `SORTOUT` defaults to the same format (with the
+length of reformatted records). Variable records have the 4-byte RDW positions, as in DFSORT.
+Character data is compared byte by byte in the data encoding, so the collating order is ASCII
+or CP932, not EBCDIC.
 
 ## Job log and spool
 
@@ -402,7 +443,14 @@ standardized language. Tests come from three sources:
   program wrote them; only utilities write SYSOUT as text lines.
 - Concatenated DD statements are copied into one file before the step; output to a
   concatenation goes to that copy.
-- GDG bases have only `LIMIT`; `NOSCRATCH`, `EMPTY`, and model DSCBs are not modeled.
+- GDG bases have only `LIMIT`; `NOSCRATCH`, `EMPTY`, and model DSCBs are not modeled. (MVS 3.8j
+  needs a model DSCB in `DCB=` to create a generation; the runner does not.)
+- `SORT` follows DFSORT, not the OS/360 Sort/Merge of MVS 3.8j (which has no `INCLUDE`,
+  `OUTREC`, `SUM`, or `COPY`, and writes `IER` messages). The differential tests compare only the
+  sorted data.
+- IDCAMS on MVS also lists the generated data and index component names (`IDC0512I`,
+  `IDC0550I (D)`/`(I)`) and space allocation (`IDC0508I`, `IDC0509I`); the runner lists
+  `NAME.DATA` and `NAME.INDEX` and no space messages.
 
 ## Phases
 
@@ -410,4 +458,4 @@ standardized language. Tests come from three sources:
 2. Step execution with JCOBOL programs, `COND`, `DISP`, catalog, temporary datasets, GDG, job
    log, `IEFBR14`, `IEBGENER`. *(Done.)*
 3. Differential test harness against MVS 3.8j. *(Done: `tools/mvs`, `MvsDifferentialTest`.)*
-4. `IDCAMS` and `SORT` subsets.
+4. `IDCAMS` and `SORT` subsets. *(Done.)*

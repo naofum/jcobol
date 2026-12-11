@@ -49,6 +49,10 @@ public final class Transcript {
     private static final Pattern IGNORED_DATASET = Pattern.compile(
             "^IEF285I\\s+(SYS1\\.UCAT\\.|JES2\\.|VOL SER|&&R\\d{7}\\s).*");
     private static final Pattern DISPOSITION_SUFFIX = Pattern.compile("\\s+\\*-+\\d+$");
+    private static final String IDCAMS_HEADER = "IDCAMS  SYSTEM SERVICES";
+    private static final Pattern IDCAMS_IGNORED = Pattern.compile(
+            "^(IDC0508I|IDC0509I|IDC0512I|IDC0550I ENTRY \\([DI]\\)) .*");
+    private static final Pattern HEX_KEY = Pattern.compile("X'[0-9A-F]+'");
 
     private Transcript() {
     }
@@ -77,7 +81,11 @@ public final class Transcript {
                 system.addAll(lines);
                 systemDone = page.contains("IEF376I");
             } else if (systemDone && !lines.stream().allMatch(String::isBlank)) {
-                sysout.add(lines);
+                if (first.startsWith(IDCAMS_HEADER) && !first.matches(".*PAGE\\s+1\\s*$") && !sysout.isEmpty()) {
+                    sysout.get(sysout.size() - 1).addAll(lines);
+                } else {
+                    sysout.add(new ArrayList<>(lines));
+                }
             }
         }
         return format(log, listing, system, sysout);
@@ -145,8 +153,18 @@ public final class Transcript {
         for (List<String> dataset : sysout) {
             text.append("== SYSOUT ").append(++number).append('\n');
             List<String> kept = new ArrayList<>();
+            boolean idcams = dataset.stream().filter(line -> !line.isBlank()).findFirst()
+                    .map(line -> line.startsWith(IDCAMS_HEADER)).orElse(false);
             for (String line : dataset) {
-                kept.add(line.stripTrailing());
+                String trimmed = line.stripTrailing();
+                if (idcams) {
+                    if (trimmed.isEmpty() || trimmed.startsWith(IDCAMS_HEADER)
+                            || IDCAMS_IGNORED.matcher(trimmed).matches()) {
+                        continue;
+                    }
+                    trimmed = HEX_KEY.matcher(trimmed).replaceAll("X'*'");
+                }
+                kept.add(trimmed);
             }
             while (!kept.isEmpty() && kept.get(kept.size() - 1).isEmpty()) {
                 kept.remove(kept.size() - 1);

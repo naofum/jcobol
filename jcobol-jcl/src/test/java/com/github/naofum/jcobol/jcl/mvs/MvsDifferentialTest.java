@@ -41,6 +41,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class MvsDifferentialTest {
 
+    /** System libraries that exist on MVS and that the cases refer to. */
+    private static final List<String> SYSTEM_LIBRARIES = List.of("SYS1.SORTLIB", "SYS1.MACLIB");
+
     @TempDir
     private Path directory;
 
@@ -55,6 +58,9 @@ class MvsDifferentialTest {
             Path expected = job.resolveSibling(job.getFileName().toString().replaceFirst("\\.jcl$", ".expected"));
             assertThat(expected).as("recorded MVS transcript").exists();
             Path root = directory.resolve(job.getFileName().toString());
+            for (String library : SYSTEM_LIBRARIES) {
+                Files.createDirectories(root.resolve("datasets").resolve(library));
+            }
             JobRunner.Options options = new JobRunner.Options(
                     root.resolve("datasets"), root.resolve("work"), List.of(), StandardCharsets.UTF_8,
                     Clock.fixed(Instant.parse("2026-12-11T01:02:03Z"), ZoneOffset.UTC));

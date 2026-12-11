@@ -30,7 +30,11 @@ public final class Utilities implements ProgramLauncher {
 
     private static final Map<String, StepProgram> PROGRAMS = Map.of(
             "IEFBR14", context -> 0,
-            "IEBGENER", new Iebgener());
+            "IEBGENER", new Iebgener(),
+            "IDCAMS", new Idcams(),
+            "SORT", new Sort(),
+            "ICEMAN", new Sort(),
+            "DFSORT", new Sort());
 
     @Override
     public Optional<StepProgram> find(String name, List<Path> libraries) {

@@ -124,10 +124,66 @@ public final class DatasetStore {
         return deleted;
     }
 
-    /** Deletes a dataset and its attributes. */
+    /** Deletes a dataset, the index and journal files of a VSAM cluster, and its attributes. */
     public void delete(String name) throws IOException {
         deleteRecursively(path(name));
+        Files.deleteIfExists(root.resolve(name + ".idx"));
+        Files.deleteIfExists(root.resolve(name + ".journal"));
+        int alternate = 1;
+        while (Files.deleteIfExists(root.resolve(name + ".alt" + alternate + ".idx"))) {
+            alternate++;
+        }
         Files.deleteIfExists(attributesPath(name));
+    }
+
+    /** Defines a GDG base: the file {@code NAME.gdg} with {@code LIMIT=n}. */
+    public void defineGdg(String name, int limit, boolean scratch) throws IOException {
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new JclException("GDG " + name + " has an invalid LIMIT: " + limit);
+        }
+        Files.createDirectories(root);
+        Files.write(root.resolve(name + GDG_SUFFIX),
+                List.of("LIMIT=" + limit, scratch ? "SCRATCH" : "NOSCRATCH"), StandardCharsets.UTF_8);
+    }
+
+    public void deleteGdgBase(String name) throws IOException {
+        Files.deleteIfExists(root.resolve(name + GDG_SUFFIX));
+    }
+
+    /** True for a VSAM cluster defined by IDCAMS. */
+    public boolean isCluster(String name) {
+        return attributes(name).map(attributes -> attributes.organization() != null).orElse(false);
+    }
+
+    /** Dataset and GDG base names matching a name with {@code *} for one qualifier. */
+    public List<String> matching(String pattern) throws IOException {
+        StringBuilder regex = new StringBuilder();
+        for (String part : pattern.split("\\.", -1)) {
+            if (regex.length() > 0) {
+                regex.append("\\.");
+            }
+            regex.append(part.equals("*") ? "[^.]+" : Pattern.quote(part));
+        }
+        Pattern compiled = Pattern.compile(regex.toString());
+        List<String> result = new ArrayList<>();
+        if (!Files.isDirectory(root)) {
+            return result;
+        }
+        try (Stream<Path> files = Files.list(root)) {
+            for (Path file : (Iterable<Path>) files::iterator) {
+                String name = file.getFileName().toString();
+                if (name.endsWith(GDG_SUFFIX)) {
+                    name = name.substring(0, name.length() - GDG_SUFFIX.length());
+                } else if (!name.equals(name.toUpperCase(java.util.Locale.ROOT))) {
+                    continue;
+                }
+                if (compiled.matcher(name).matches() && !result.contains(name)) {
+                    result.add(name);
+                }
+            }
+        }
+        result.sort(Comparator.naturalOrder());
+        return result;
     }
 
     /**
@@ -146,7 +202,9 @@ public final class DatasetStore {
             }
             String format = properties.getProperty("RECFM");
             int length = Integer.parseInt(properties.getProperty("LRECL", "0"));
-            return Optional.of(new Attributes(format, length));
+            return Optional.of(new Attributes(format, length, properties.getProperty("ORG"),
+                    Integer.parseInt(properties.getProperty("KEYOFF", "0")),
+                    Integer.parseInt(properties.getProperty("KEYLEN", "0"))));
         } catch (IOException | NumberFormatException e) {
             return Optional.empty();
         }
@@ -162,6 +220,11 @@ public final class DatasetStore {
         if (attributes.recordLength() > 0) {
             lines.add("LRECL=" + attributes.recordLength());
         }
+        if (attributes.organization() != null) {
+            lines.add("ORG=" + attributes.organization());
+            lines.add("KEYOFF=" + attributes.keyOffset());
+            lines.add("KEYLEN=" + attributes.keyLength());
+        }
         Files.write(path, lines, StandardCharsets.UTF_8);
     }
 
@@ -169,11 +232,23 @@ public final class DatasetStore {
         return root.resolve(".attributes").resolve(name);
     }
 
-    /** Record attributes of a dataset: {@code RECFM} (or {@code null}) and {@code LRECL} (or 0). */
-    public record Attributes(String recordFormat, int recordLength) {
+    /**
+     * Attributes of a dataset: {@code RECFM} (or {@code null}) and {@code LRECL} (or 0); for a
+     * VSAM cluster, its organization ({@code KSDS} or {@code ESDS}) and key position.
+     */
+    public record Attributes(
+            String recordFormat, int recordLength, String organization, int keyOffset, int keyLength) {
+
+        public Attributes(String recordFormat, int recordLength) {
+            this(recordFormat, recordLength, null, 0, 0);
+        }
 
         public boolean isEmpty() {
-            return recordFormat == null && recordLength <= 0;
+            return recordFormat == null && recordLength <= 0 && organization == null;
+        }
+
+        public boolean keySequenced() {
+            return "KSDS".equals(organization);
         }
     }
 

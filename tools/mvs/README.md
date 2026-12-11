@@ -15,7 +15,10 @@ A transcript keeps what the runner models and drops what depends on the system:
 | `SYSOUT n` | Each SYSOUT dataset in allocation order, without trailing blanks |
 
 Temporary dataset names become `&&NAME`. Catalog volume (`SYS1.UCAT.*`), JES dataset, and
-system temporary (`R0000001`) disposition lines are dropped. See `Transcript.java`.
+system temporary (`R0000001`) disposition lines are dropped. In IDCAMS listings, page headers,
+blank lines, space allocation and generated component names (`IDC0508I`, `IDC0509I`,
+`IDC0512I`, `IDC0550I (D)`/`(I)`), and hexadecimal keys (EBCDIC on MVS) are dropped or masked.
+See `Transcript.java`.
 
 ## Writing a case
 
@@ -23,8 +26,11 @@ system temporary (`R0000001`) disposition lines are dropped. See `Transcript.jav
   `USER=HERC01,PASSWORD=CUL8TR` (the TK5 default user).
 - Use datasets under `HERC01.JCOBOL.` and make the job self-contained: delete them first with
   `DISP=(MOD,DELETE)` and at the end, so that the job can run again.
-- Use only `IEFBR14` and `IEBGENER` (with `SYSIN DD DUMMY`), so that the job does not need a
-  COBOL compiler.
+- Use only `IEFBR14`, `IEBGENER` (with `SYSIN DD DUMMY`), `IDCAMS`, and `SORT`, so that the job
+  does not need a COBOL compiler. For `SORT`, add `//SORTLIB DD DSN=SYS1.SORTLIB,DISP=SHR` and
+  `//SYSOUT DD DUMMY` (MVS 3.8j writes `IER` messages, the runner `ICE` messages), and give
+  `SORTOUT` a `DCB`. The test creates the system libraries `SYS1.SORTLIB` and `SYS1.MACLIB`
+  locally.
 - Avoid what the runner does differently on purpose; see "Known differences from MVS" in
   [docs/jcl.md](../../docs/jcl.md).
 
