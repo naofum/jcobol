@@ -16,15 +16,18 @@
 package com.github.naofum.jcobol.jcl.exec;
 
 import java.io.OutputStream;
-import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.nio.charset.Charset;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * What a step program sees: its PARM text, its DD statements, and a default output stream.
@@ -83,17 +86,68 @@ public final class StepContext {
      * writes {@code IEF285I dsname KEPT} to the job log.
      */
     public void dynamicallyAllocated(String datasetName) {
+        systemMessage(String.format("IEF285I   %-44s %s", datasetName, "KEPT"));
+    }
+
+    /** Writes a message to the job log ({@code JESYSMSG}). */
+    public void systemMessage(String message) {
         if (systemLog != null) {
-            systemLog.accept(String.format("IEF285I   %-44s %s", datasetName, "KEPT"));
+            systemLog.accept(message);
         }
     }
 
     /** Sets the receiver of job log messages written while the step runs. */
-    public void setSystemLog(java.util.function.Consumer<String> log) {
+    public void setSystemLog(Consumer<String> log) {
         this.systemLog = log;
     }
 
-    private java.util.function.Consumer<String> systemLog;
+    /** The job identifier, such as {@code JOB00001}, or an empty string. */
+    public String jobId() {
+        return jobId;
+    }
+
+    void setJobId(String jobId) {
+        this.jobId = jobId == null ? "" : jobId;
+    }
+
+    /**
+     * A directory for files that live until the end of the job, such as converted in-stream data;
+     * {@code null} when the runner does not provide one.
+     */
+    public Path workDirectory() {
+        return workDirectory;
+    }
+
+    void setWorkDirectory(Path workDirectory) {
+        this.workDirectory = workDirectory;
+    }
+
+    /** The step time limit from {@code EXEC TIME=}, or empty for no limit. */
+    public Optional<Duration> timeLimit() {
+        return Optional.ofNullable(timeLimit);
+    }
+
+    void setTimeLimit(Duration timeLimit) {
+        this.timeLimit = timeLimit;
+    }
+
+    /**
+     * A new SYSOUT spool file of the step for an output without a DD statement, such as
+     * {@code STDOUT}; {@code null} when the runner does not provide spool files.
+     */
+    public Path spool(String name) {
+        return spool == null ? null : spool.apply(name);
+    }
+
+    void setSpool(Function<String, Path> spool) {
+        this.spool = spool;
+    }
+
+    private Consumer<String> systemLog;
+    private String jobId = "";
+    private Path workDirectory;
+    private Duration timeLimit;
+    private Function<String, Path> spool;
 
     /** The time the step started, for utility page headers. */
     public LocalDateTime time() {

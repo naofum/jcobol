@@ -90,7 +90,8 @@ and leaves the option of moving it to its own repository later.
 | `PARM='...'` | Supported: up to 100 characters (see [PARM](#parm)) |
 | `COND=` | Supported, including `EVEN` and `ONLY` |
 | `PARM.procstep`, `COND.procstep` | Supported: override on a procedure step |
-| `REGION`, `TIME`, `ACCT`, `DPRTY`, `RD` | Accepted and ignored |
+| `TIME=minutes` or `TIME=(minutes,seconds)` | Time limit of [external commands](#external-commands); ignored for other programs |
+| `REGION`, `ACCT`, `DPRTY`, `RD` | Accepted and ignored |
 | `PGM=*.stepname.ddname` | Not supported (error) |
 
 A job may contain up to 255 steps after expansion.
@@ -191,7 +192,9 @@ For `EXEC PGM=name`:
 
 1. `STEPLIB` datasets of the step, in concatenation order; otherwise `JOBLIB` datasets.
 2. Program directories given on the command line (`--programs`).
-3. Built-in utilities (`IEFBR14`, `IEBGENER`, ...).
+3. Registered external commands (`--commands`; see [External commands](#external-commands)).
+   They come before the built-in utilities, so that a utility such as `SORT` can be replaced.
+4. Built-in utilities (`IEFBR14`, `IEBGENER`, `IDCAMS`, `SORT`, ...).
 
 A program library dataset maps to a directory of compiled JCOBOL classes or a JAR file. The
 program name is the COBOL `PROGRAM-ID`. Programs called with `CALL` are looked up on the same
@@ -291,6 +294,66 @@ disposition is the normal disposition.
   created in the job, and kept otherwise.
 - A JCL error during allocation removes the datasets the step had already created, and ends the
   job (`IEF453I`).
+
+## External commands
+
+A step can run an external program (a script, a tool, another language) in a separate process.
+The runner waits for the process to end and continues with the next step. Only commands
+registered in a properties file given with `--commands FILE` can run; JCL cannot name an
+arbitrary command line.
+
+```properties
+# PGM=PYRPT runs: python scripts/report.py <PARM> <path of DD OUT>
+PYRPT.command  = python
+PYRPT.args     = scripts/report.py ${PARM} ${DD:OUT}
+PYRPT.timeout  = 600
+PYRPT.records  = text
+PYRPT.env.LANG = C.UTF-8
+# Shell commands with BPXBATCH, as on z/OS
+BPXBATCH.enabled = true
+```
+
+| Key | Meaning |
+|---|---|
+| `NAME.command` | The program to start, found on `PATH`; a path with a directory part is relative to the registry file. It is started directly, not through a shell. |
+| `NAME.args` | Arguments, split at blanks (`"..."` or `'...'` group). `${PARM}` (one argument, omitted when empty), `${DD:ddname}` (the file of a DD), `${JOBNAME}`, `${STEPNAME}`, `${JOBID}`. Without `args`, a non-empty PARM is the only argument. |
+| `NAME.workdir` | Working directory, relative to the registry file (default: the current directory). |
+| `NAME.timeout` | Time limit in seconds. `EXEC TIME=` also applies; the shorter one wins. |
+| `NAME.records` | `fixed` (default): in-stream data DD files are 80-byte records without line separators, as for COBOL. `text`: the process gets a copy as text lines. |
+| `NAME.env.VAR` | An environment variable. |
+| `KEY.windows`, `KEY.unix` | An operating-system variant of any key, used instead of the plain key. |
+
+The program name must be a valid MVS name (1-8 characters).
+
+| Step | Process |
+|---|---|
+| Each DD statement | Environment variable `DD_<ddname>` with the absolute path of its file (the JCOBOL runtime convention) |
+| `STDIN` DD, or `SYSIN` | Standard input, as text lines |
+| `STDOUT`, `STDERR` DD | Standard output and error (`DUMMY` discards). Without them, the spool files `<step>.STDOUT` and `<step>.STDERR` (written only when not empty) |
+| Job | `JCOBOL_JOBNAME`, `JCOBOL_STEPNAME`, `JCOBOL_JOBID` |
+| Exit code | The step return code (modulo 4096) |
+| Program cannot be started | Abnormal end `S806` |
+| Time limit exceeded | The process and its children are stopped; abnormal end `S322` |
+| `${DD:name}` without that DD | `IEC130I`, abnormal end `U0016` |
+
+`DISP` processing happens after the process ends, as for other programs. `EXEC TIME=` is
+enforced only for external commands.
+
+### BPXBATCH
+
+With `BPXBATCH.enabled = true`, `EXEC PGM=BPXBATCH` works as on z/OS:
+
+| PARM | Runs |
+|---|---|
+| `SH command` | The command with the shell: `BPXBATCH.shell` (default `/bin/sh`, or `cmd.exe` on Windows) with `BPXBATCH.shellArgs` (default `-c`, or `/c`) |
+| `PGM program args` | The program directly |
+| none | The shell, reading commands from `STDIN` |
+
+`STDPARM` DD replaces PARM (its lines are joined with blanks), and `STDENV` DD adds
+`VAR=value` environment variables. `STDIN`, `STDOUT`, and `STDERR` are DD statements
+(`DSN=`, `SYSOUT=`, in-stream data); z/OS `PATH=` DD statements are not supported. The other
+`BPXBATCH.` keys (`workdir`, `timeout`, `records`, `env.VAR`) work as for registered commands.
+`BPXBATCH` can run any command, so enable it only for trusted JCL.
 
 ## Utilities
 
@@ -399,13 +462,15 @@ starts.
 ## Command line
 
 ```text
-jcobol job run    JOB.jcl [--datasets DIR] [--work DIR] [--proclib DIR]... [--programs DIR]... [--legacy]
+jcobol job run    JOB.jcl [--datasets DIR] [--work DIR] [--proclib DIR]... [--programs DIR]...
+                  [--commands FILE] [--legacy]
 jcobol job expand JOB.jcl [--proclib DIR]...
 ```
 
 - `run` prints `JESMSGLG` and `JESYSMSG` and exits with the highest step return code (capped
   at 254), or 255 for a JCL error or an abnormal end. The full codes are in the job log.
-  Defaults: `--datasets datasets`, `--work work`. `--legacy` writes in-stream data in CP932.
+  Defaults: `--datasets datasets`, `--work work`. `--commands` registers external commands.
+  `--legacy` writes in-stream data in CP932.
 - `expand` prints the expanded JCL, like `TYPRUN=SCAN`.
 
 ## Testing strategy

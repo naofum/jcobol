@@ -1,0 +1,474 @@
+/*
+ * Copyright 2026 Naofumi Fukue
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.github.naofum.jcobol.jcl.exec;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Runs registered external commands as job steps, and {@code BPXBATCH} when it is enabled.
+ *
+ * <p>Commands are registered in a properties file; only registered commands can run. For a
+ * program {@code NAME}:
+ *
+ * <pre>
+ * NAME.command   = program to start (no shell), found on PATH or relative to the file
+ * NAME.args      = arguments; ${PARM}, ${DD:ddname}, ${JOBNAME}, ${STEPNAME}, ${JOBID}
+ * NAME.workdir   = working directory (default: the current directory)
+ * NAME.timeout   = time limit in seconds (EXEC TIME= also applies)
+ * NAME.records   = fixed (default) or text: how in-stream data DD files are passed
+ * NAME.env.VAR   = environment variable
+ * </pre>
+ *
+ * <p>Any key can have an operating-system variant, {@code NAME.command.windows} or
+ * {@code NAME.command.unix}, that wins over the plain key. Without {@code args}, a non-empty PARM
+ * is passed as the only argument.
+ *
+ * <p>The process gets {@code DD_<ddname>} for each DD statement; standard input is the
+ * {@code STDIN} DD (or {@code SYSIN}) as text lines; standard output and error go to the
+ * {@code STDOUT} and {@code STDERR} DD statements, or to the spool files
+ * {@code <step>.STDOUT} and {@code <step>.STDERR}. The exit code is the return code. A
+ * program that cannot be started ends with {@code S806}; one that exceeds its time limit is
+ * stopped and ends with {@code S322}.
+ *
+ * <p>{@code BPXBATCH.enabled = true} enables {@code EXEC PGM=BPXBATCH}: {@code PARM='SH command'}
+ * runs the command with the shell ({@code BPXBATCH.shell}, default {@code /bin/sh} or
+ * {@code cmd.exe}, with {@code BPXBATCH.shellArgs}, default {@code -c} or {@code /c});
+ * {@code PARM='PGM program args'} starts a program directly; without PARM the shell reads commands
+ * from {@code STDIN}. {@code STDPARM} replaces PARM and {@code STDENV} adds environment variables,
+ * as on z/OS.
+ */
+public final class CommandLauncher implements ProgramLauncher {
+
+    /** The z/OS program that runs shell commands. */
+    public static final String BPXBATCH = "BPXBATCH";
+
+    private static final String NOT_STARTED = "S806";
+    private static final String TIME_EXCEEDED = "S322";
+    private static final String DD_MISSING = "U0016";
+    private static final int RETURN_CODE_MASK = 0xFFF;
+    private static final Pattern NAME = Pattern.compile("[A-Z@#$][A-Z0-9@#$]{0,7}");
+    private static final Pattern VARIABLE = Pattern.compile("\\$\\{(PARM|JOBNAME|STEPNAME|JOBID|DD:([^}]+))}");
+    private static final boolean WINDOWS =
+            System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
+
+    private final Properties properties;
+    private final Path base;
+    private final boolean windows;
+
+    private CommandLauncher(Properties properties, Path base, boolean windows) {
+        this.properties = properties;
+        this.base = base;
+        this.windows = windows;
+        for (String name : names()) {
+            if (!NAME.matcher(name).matches()) {
+                throw new IllegalArgumentException("Invalid program name in the command registry: " + name);
+            }
+            if (!name.equals(BPXBATCH) && value(name, "command") == null) {
+                throw new IllegalArgumentException("Command " + name + " has no command");
+            }
+            String records = value(name, "records");
+            if (records != null && !records.equals("text") && !records.equals("fixed")) {
+                throw new IllegalArgumentException("Command " + name + ": records must be text or fixed");
+            }
+            String timeout = value(name, "timeout");
+            if (timeout != null && !timeout.matches("[0-9]+")) {
+                throw new IllegalArgumentException("Command " + name + ": timeout must be seconds");
+            }
+        }
+    }
+
+    /** Reads a command registry. Relative paths in it are resolved against its directory. */
+    public static CommandLauncher load(Path file) throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        }
+        Path parent = file.toAbsolutePath().getParent();
+        return new CommandLauncher(properties, parent, WINDOWS);
+    }
+
+    /** A registry from properties, for tests and embedding. */
+    public static CommandLauncher of(Properties properties, Path base) {
+        return new CommandLauncher(properties, base.toAbsolutePath(), WINDOWS);
+    }
+
+    /** The registered program names, including {@code BPXBATCH} when it is enabled. */
+    public java.util.Set<String> names() {
+        java.util.Set<String> names = new TreeSet<>();
+        for (String key : properties.stringPropertyNames()) {
+            int dot = key.indexOf('.');
+            if (dot > 0) {
+                names.add(key.substring(0, dot));
+            }
+        }
+        if (!"true".equalsIgnoreCase(value(BPXBATCH, "enabled"))) {
+            names.remove(BPXBATCH);
+        }
+        return names;
+    }
+
+    @Override
+    public Optional<StepProgram> find(String name, List<Path> libraries) {
+        if (name.equals(BPXBATCH)) {
+            return "true".equalsIgnoreCase(value(BPXBATCH, "enabled"))
+                    ? Optional.of(this::runBpxbatch)
+                    : Optional.empty();
+        }
+        if (value(name, "command") == null) {
+            return Optional.empty();
+        }
+        return Optional.of(context -> runCommand(name, context));
+    }
+
+    private String value(String name, String key) {
+        String variant = properties.getProperty(name + "." + key + (windows ? ".windows" : ".unix"));
+        return variant != null ? variant : properties.getProperty(name + "." + key);
+    }
+
+    private int runCommand(String name, StepContext context) throws IOException, InterruptedException {
+        Map<String, Path> files = ddFiles(name, context);
+        List<String> command = new ArrayList<>();
+        command.add(executable(value(name, "command")));
+        String args = value(name, "args");
+        if (args == null) {
+            if (!context.parm().isEmpty()) {
+                command.add(context.parm());
+            }
+        } else {
+            for (String token : tokens(args)) {
+                if (token.equals("${PARM}") && context.parm().isEmpty()) {
+                    continue;
+                }
+                command.add(substitute(token, context, files));
+            }
+        }
+        Optional<AllocatedDd> stdin = context.dd("STDIN").or(() -> context.dd("SYSIN"));
+        return start(name, command, context, files, stdin, Map.of());
+    }
+
+    private int runBpxbatch(StepContext context) throws IOException, InterruptedException {
+        Map<String, Path> files = ddFiles(BPXBATCH, context);
+        String parm = context.parm();
+        Optional<AllocatedDd> stdparm = context.dd("STDPARM");
+        if (stdparm.isPresent() && !stdparm.get().dummy()) {
+            List<String> parts = new ArrayList<>();
+            for (String line : lines(stdparm.get(), context)) {
+                if (!line.isBlank()) {
+                    parts.add(line.strip());
+                }
+            }
+            parm = String.join(" ", parts);
+        }
+        Map<String, String> environment = new LinkedHashMap<>();
+        Optional<AllocatedDd> stdenv = context.dd("STDENV");
+        if (stdenv.isPresent() && !stdenv.get().dummy()) {
+            for (String line : lines(stdenv.get(), context)) {
+                String entry = line.strip();
+                int equals = entry.indexOf('=');
+                if (equals > 0 && !entry.startsWith("#")) {
+                    environment.put(entry.substring(0, equals), entry.substring(equals + 1));
+                }
+            }
+        }
+        String shell = Objects.requireNonNullElse(value(BPXBATCH, "shell"), windows ? "cmd.exe" : "/bin/sh");
+        String shellArgs = Objects.requireNonNullElse(value(BPXBATCH, "shellArgs"), windows ? "/c" : "-c");
+        List<String> command = new ArrayList<>();
+        String trimmed = parm.strip();
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        if (upper.equals("SH") || upper.startsWith("SH ")) {
+            command.add(executable(shell));
+            String text = trimmed.substring(2).strip();
+            if (!text.isEmpty()) {
+                command.addAll(tokens(shellArgs));
+                command.add(text);
+            }
+        } else if (upper.startsWith("PGM ")) {
+            List<String> parts = tokens(trimmed.substring(4).strip());
+            if (parts.isEmpty()) {
+                throw new StepAbendException(NOT_STARTED, "BPXBATCH PGM needs a program name");
+            }
+            command.add(executable(parts.get(0)));
+            command.addAll(parts.subList(1, parts.size()));
+        } else if (trimmed.isEmpty()) {
+            command.add(executable(shell));
+        } else {
+            throw new StepAbendException(NOT_STARTED, "BPXBATCH PARM must start with SH or PGM: " + parm);
+        }
+        return start(BPXBATCH, command, context, files, context.dd("STDIN"), environment);
+    }
+
+    private int start(
+            String name,
+            List<String> command,
+            StepContext context,
+            Map<String, Path> files,
+            Optional<AllocatedDd> stdin,
+            Map<String, String> extraEnvironment) throws IOException, InterruptedException {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        String workdir = value(name, "workdir");
+        builder.directory(workdir == null ? Path.of("").toAbsolutePath().toFile() : base.resolve(workdir).toFile());
+        Map<String, String> environment = builder.environment();
+        files.forEach((ddName, path) -> environment.put("DD_" + ddName, path.toString()));
+        environment.put("JCOBOL_JOBNAME", context.jobName());
+        environment.put("JCOBOL_STEPNAME", context.stepName());
+        environment.put("JCOBOL_JOBID", context.jobId());
+        String prefix = name + ".env.";
+        for (String key : properties.stringPropertyNames()) {
+            if (key.startsWith(prefix) && !key.endsWith(".windows") && !key.endsWith(".unix")) {
+                String variable = key.substring(prefix.length());
+                environment.put(variable, value(name, "env." + variable));
+            }
+        }
+        environment.putAll(extraEnvironment);
+
+        Path work = workDirectory(context);
+        Path input = Files.createTempFile(work, "stdin", ".txt");
+        StringBuilder text = new StringBuilder();
+        if (stdin.isPresent() && !stdin.get().dummy()) {
+            for (String line : lines(stdin.get(), context)) {
+                text.append(line).append(System.lineSeparator());
+            }
+        }
+        Files.write(input, text.toString().getBytes(context.dataCharset()));
+        builder.redirectInput(input.toFile());
+        Output stdout = output(context, "STDOUT", work);
+        Output stderr = output(context, "STDERR", work);
+        builder.redirectOutput(stdout.redirect());
+        builder.redirectError(stderr.redirect());
+
+        Process process;
+        try {
+            process = builder.start();
+        } catch (IOException e) {
+            throw new StepAbendException(NOT_STARTED, "Cannot start " + command.get(0) + ": " + e.getMessage(), e);
+        }
+        try {
+            Duration limit = timeLimit(name, context);
+            boolean finished;
+            if (limit == null) {
+                process.waitFor();
+                finished = true;
+            } else {
+                finished = process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS);
+            }
+            if (!finished) {
+                stop(process);
+                throw new StepAbendException(TIME_EXCEEDED, name + " exceeded its time limit of " + limit);
+            }
+            return process.exitValue() & RETURN_CODE_MASK;
+        } catch (InterruptedException e) {
+            stop(process);
+            throw e;
+        } finally {
+            cleanUp(stdout, stderr, input);
+        }
+    }
+
+    /** Copies captured output to the spool and removes work files; failures do not hide the result. */
+    private static void cleanUp(Output stdout, Output stderr, Path input) {
+        for (Output output : List.of(stdout, stderr)) {
+            try {
+                output.finish();
+            } catch (IOException e) {
+                // The output stays in the work directory, which is removed at job end.
+            }
+        }
+        try {
+            Files.deleteIfExists(input);
+        } catch (IOException e) {
+            // Removed with the work directory at job end.
+        }
+    }
+
+    private Duration timeLimit(String name, StepContext context) {
+        String timeout = value(name, "timeout");
+        Duration limit = timeout == null ? null : Duration.ofSeconds(Long.parseLong(timeout));
+        Duration step = context.timeLimit().orElse(null);
+        if (limit == null) {
+            return step;
+        }
+        return step == null || limit.compareTo(step) < 0 ? limit : step;
+    }
+
+    private static void stop(Process process) throws InterruptedException {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
+        process.waitFor(10, TimeUnit.SECONDS);
+    }
+
+    /**
+     * The file passed for each DD statement: the allocated file, or for in-stream data with
+     * {@code records=text}, a copy as text lines.
+     */
+    private Map<String, Path> ddFiles(String name, StepContext context) throws IOException {
+        boolean text = "text".equals(value(name, "records"));
+        Map<String, Path> files = new LinkedHashMap<>();
+        for (AllocatedDd dd : context.dds().values()) {
+            Path path = dd.path();
+            if (text && dd.lines() != null) {
+                path = Path.of(dd.path() + ".txt");
+                StringBuilder content = new StringBuilder();
+                for (String line : dd.lines()) {
+                    content.append(line).append(System.lineSeparator());
+                }
+                Files.write(path, content.toString().getBytes(context.dataCharset()));
+            }
+            files.put(dd.name(), path.toAbsolutePath());
+        }
+        return files;
+    }
+
+    private static List<String> lines(AllocatedDd dd, StepContext context) throws IOException {
+        if (dd.lines() != null) {
+            return dd.lines();
+        }
+        List<String> lines = new ArrayList<>();
+        for (byte[] record : Records.read(dd.path(), dd.recordFormat(), dd.recordLength())) {
+            lines.add(new String(record, context.dataCharset()));
+        }
+        return lines;
+    }
+
+    private String substitute(String token, StepContext context, Map<String, Path> files) {
+        Matcher matcher = VARIABLE.matcher(token);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String replacement;
+            if (matcher.group(2) != null) {
+                String ddName = matcher.group(2).toUpperCase(Locale.ROOT);
+                Path path = files.get(ddName);
+                if (path == null) {
+                    context.systemMessage(String.format("IEC130I %-8s DD STATEMENT MISSING", ddName));
+                    throw new StepAbendException(DD_MISSING, "The command needs DD " + ddName);
+                }
+                replacement = path.toString();
+            } else {
+                replacement = switch (matcher.group(1)) {
+                    case "PARM" -> context.parm();
+                    case "JOBNAME" -> context.jobName();
+                    case "STEPNAME" -> context.stepName();
+                    default -> context.jobId();
+                };
+            }
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    /** A command path with a directory part is relative to the registry file. */
+    private String executable(String command) {
+        if ((command.contains("/") || command.contains("\\")) && !Path.of(command).isAbsolute()) {
+            return base.resolve(command).normalize().toString();
+        }
+        return command;
+    }
+
+    private static Path workDirectory(StepContext context) throws IOException {
+        if (context.workDirectory() != null) {
+            Files.createDirectories(context.workDirectory());
+            return context.workDirectory();
+        }
+        return Files.createTempDirectory("jcobol-command");
+    }
+
+    /** Splits at blanks; double or single quotes group a token. */
+    static List<String> tokens(String text) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inToken = false;
+        char quote = 0;
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            if (quote != 0) {
+                if (character == quote) {
+                    quote = 0;
+                } else {
+                    current.append(character);
+                }
+            } else if (character == '"' || character == '\'') {
+                quote = character;
+                inToken = true;
+            } else if (Character.isWhitespace(character)) {
+                if (inToken) {
+                    result.add(current.toString());
+                    current.setLength(0);
+                    inToken = false;
+                }
+            } else {
+                current.append(character);
+                inToken = true;
+            }
+        }
+        if (inToken) {
+            result.add(current.toString());
+        }
+        return result;
+    }
+
+    /** Where a standard output stream goes, and what to do with it after the process ends. */
+    private record Output(ProcessBuilder.Redirect redirect, Path temporary, StepContext context, String name) {
+
+        void finish() throws IOException {
+            if (temporary == null) {
+                return;
+            }
+            if (Files.size(temporary) > 0) {
+                Path spool = context.spool(name);
+                if (spool != null) {
+                    Files.write(spool, Files.readAllBytes(temporary));
+                } else {
+                    System.out.write(Files.readAllBytes(temporary));
+                    System.out.flush();
+                }
+            }
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static Output output(StepContext context, String ddName, Path work) throws IOException {
+        Optional<AllocatedDd> dd = context.dd(ddName);
+        if (dd.isPresent()) {
+            AllocatedDd allocated = dd.get();
+            if (allocated.dummy()) {
+                return new Output(ProcessBuilder.Redirect.DISCARD, null, context, ddName);
+            }
+            boolean append = allocated.append() || allocated.kind() == AllocatedDd.Kind.SYSOUT;
+            return new Output(append
+                    ? ProcessBuilder.Redirect.appendTo(allocated.path().toFile())
+                    : ProcessBuilder.Redirect.to(allocated.path().toFile()), null, context, ddName);
+        }
+        Path temporary = Files.createTempFile(work, ddName.toLowerCase(Locale.ROOT), ".txt");
+        return new Output(ProcessBuilder.Redirect.to(temporary.toFile()), temporary, context, ddName);
+    }
+}

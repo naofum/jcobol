@@ -22,8 +22,10 @@ import com.github.naofum.jcobol.jcl.JclJob;
 import com.github.naofum.jcobol.jcl.JclStep;
 import com.github.naofum.jcobol.jcl.ProcedureLibrary;
 import com.github.naofum.jcobol.jcl.exec.CobolProgramLauncher;
+import com.github.naofum.jcobol.jcl.exec.CommandLauncher;
 import com.github.naofum.jcobol.jcl.exec.JobResult;
 import com.github.naofum.jcobol.jcl.exec.JobRunner;
+import com.github.naofum.jcobol.jcl.exec.ProgramLauncher;
 import com.github.naofum.jcobol.jcl.utility.Utilities;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -93,6 +95,12 @@ public final class JobCommand implements Runnable {
         private List<Path> programs = new ArrayList<>();
 
         @Option(
+                names = "--commands",
+                paramLabel = "FILE",
+                description = "Registry of external commands (and BPXBATCH) that EXEC PGM= may run")
+        private Path commands;
+
+        @Option(
                 names = "--legacy",
                 description = "Use CP932 for record data such as in-stream data")
         private boolean legacy;
@@ -107,8 +115,13 @@ public final class JobCommand implements Runnable {
                         datasets, work, programs,
                         legacy ? Charset.forName("Windows-31J") : StandardCharsets.UTF_8,
                         Clock.systemDefaultZone());
-                JobResult result = new JobRunner(options,
-                        List.of(new CobolProgramLauncher(), new Utilities())).run(expanded);
+                List<ProgramLauncher> launchers = new ArrayList<>();
+                launchers.add(new CobolProgramLauncher());
+                if (commands != null) {
+                    launchers.add(CommandLauncher.load(commands));
+                }
+                launchers.add(new Utilities());
+                JobResult result = new JobRunner(options, launchers).run(expanded);
                 for (String log : List.of("JESMSGLG", "JESYSMSG")) {
                     Files.readAllLines(result.directory().resolve(log), StandardCharsets.UTF_8)
                             .forEach(System.out::println);

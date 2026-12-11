@@ -406,8 +406,10 @@ public final class JobRunner {
                 abend = StepAbendException.PROGRAM_NOT_FOUND;
             } else {
                 String parm;
+                java.time.Duration limit;
                 try {
                     parm = parm(step);
+                    limit = timeLimit(step);
                 } catch (JclException e) {
                     undo(allocations);
                     system("JCL ERROR - " + e.getMessage());
@@ -418,6 +420,19 @@ public final class JobRunner {
                     StepContext context = new StepContext(job.name(), step.displayName(), parm, dds,
                             libraries, options.dataCharset(), display, store, LocalDateTime.now(options.clock()));
                     context.setSystemLog(this::system);
+                    context.setJobId(jobId);
+                    Files.createDirectories(temp);
+                    context.setWorkDirectory(temp);
+                    context.setTimeLimit(limit);
+                    context.setSpool(name -> {
+                        Path path = spool(step, name);
+                        try {
+                            Files.createFile(path);
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(e);
+                        }
+                        return path;
+                    });
                     try {
                         returnCode = found.get().run(context) & MAX_RETURN_CODE;
                     } catch (StepAbendException e) {
@@ -922,6 +937,28 @@ public final class JobRunner {
     static String label(JclStep step) {
         String name = step.name() == null ? "" : step.name();
         return step.procStepName() == null ? name : step.procStepName() + " " + name;
+    }
+
+    /**
+     * The step time limit from {@code TIME=minutes} or {@code TIME=(minutes,seconds)}; none for
+     * {@code 1440}, {@code NOLIMIT}, {@code MAXIMUM}, or no {@code TIME}.
+     */
+    static java.time.Duration timeLimit(JclStep step) {
+        String value = step.parameters().value("TIME").orElse(null);
+        if (value == null || value.equals("NOLIMIT") || value.equals("MAXIMUM")) {
+            return null;
+        }
+        List<String> parts = JclOperands.subparameters(value);
+        try {
+            long minutes = parts.get(0).isEmpty() ? 0 : Long.parseLong(parts.get(0));
+            long seconds = parts.size() > 1 && !parts.get(1).isEmpty() ? Long.parseLong(parts.get(1)) : 0;
+            if (minutes >= 1440 || (minutes == 0 && seconds == 0)) {
+                return null;
+            }
+            return java.time.Duration.ofMinutes(minutes).plusSeconds(seconds);
+        } catch (NumberFormatException e) {
+            throw new JclException("Invalid TIME on step " + step.displayName() + ": " + value);
+        }
     }
 
     private static String nullToEmpty(String text) {
