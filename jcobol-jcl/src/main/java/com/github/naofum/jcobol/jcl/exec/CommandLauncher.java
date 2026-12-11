@@ -17,9 +17,11 @@ package com.github.naofum.jcobol.jcl.exec;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -46,6 +49,8 @@ import java.util.regex.Pattern;
  * NAME.workdir   = working directory (default: the current directory)
  * NAME.timeout   = time limit in seconds (EXEC TIME= also applies)
  * NAME.records   = fixed (default) or text: how in-stream data DD files are passed
+ * NAME.encoding  = character encoding of the process (default: the data encoding)
+ * NAME.log       = full (default), command, or none: what the job log shows
  * NAME.env.VAR   = environment variable
  * </pre>
  *
@@ -104,7 +109,28 @@ public final class CommandLauncher implements ProgramLauncher {
             if (timeout != null && !timeout.matches("[0-9]+")) {
                 throw new IllegalArgumentException("Command " + name + ": timeout must be seconds");
             }
+            String encoding = value(name, "encoding");
+            if (encoding != null && !Charset.isSupported(encoding)) {
+                throw new IllegalArgumentException("Command " + name + ": unknown encoding " + encoding);
+            }
+            String log = value(name, "log");
+            if (log != null && !Set.of("full", "command", "none").contains(log)) {
+                throw new IllegalArgumentException("Command " + name + ": log must be full, command, or none");
+            }
+            for (String key : List.of("command", "command.windows", "command.unix")) {
+                String command = properties.getProperty(name + "." + key);
+                if (command != null && isBatchFile(command)) {
+                    throw new IllegalArgumentException("Command " + name + ": " + command
+                            + " is a batch file, which Windows runs through cmd.exe so that its"
+                            + " arguments can run other commands; register cmd.exe with /c instead");
+                }
+            }
         }
+    }
+
+    private static boolean isBatchFile(String command) {
+        String lower = command.strip().toLowerCase(Locale.ROOT);
+        return lower.endsWith(".bat") || lower.endsWith(".cmd");
     }
 
     /** Reads a command registry. Relative paths in it are resolved against its directory. */
@@ -259,19 +285,27 @@ public final class CommandLauncher implements ProgramLauncher {
                 text.append(line).append(System.lineSeparator());
             }
         }
-        Files.write(input, text.toString().getBytes(context.dataCharset()));
+        Charset encoding = encoding(name, context);
+        Files.write(input, text.toString().getBytes(encoding));
         builder.redirectInput(input.toFile());
-        Output stdout = output(context, "STDOUT", work);
-        Output stderr = output(context, "STDERR", work);
+        Output stdout = output(context, "STDOUT", work, encoding);
+        Output stderr = output(context, "STDERR", work, encoding);
         builder.redirectOutput(stdout.redirect());
         builder.redirectError(stderr.redirect());
 
+        String log = Objects.requireNonNullElse(value(name, "log"), "full");
+        if (!log.equals("none")) {
+            context.systemMessage("JCB001I " + name + " STARTED - "
+                    + (log.equals("full") ? display(command) : display(command.subList(0, 1))));
+        }
         Process process;
         try {
             process = builder.start();
         } catch (IOException e) {
+            cleanUp(stdout, stderr, input);
             throw new StepAbendException(NOT_STARTED, "Cannot start " + command.get(0) + ": " + e.getMessage(), e);
         }
+        RUNNING.add(process);
         try {
             Duration limit = timeLimit(name, context);
             boolean finished;
@@ -283,15 +317,51 @@ public final class CommandLauncher implements ProgramLauncher {
             }
             if (!finished) {
                 stop(process);
+                if (!log.equals("none")) {
+                    context.systemMessage("JCB003I " + name + " STOPPED - TIME LIMIT " + limit.toSeconds()
+                            + " SECONDS EXCEEDED");
+                }
                 throw new StepAbendException(TIME_EXCEEDED, name + " exceeded its time limit of " + limit);
             }
-            return process.exitValue() & RETURN_CODE_MASK;
+            int exit = process.exitValue();
+            if (!log.equals("none")) {
+                context.systemMessage("JCB002I " + name + " ENDED - EXIT CODE " + exit);
+            }
+            return exit & RETURN_CODE_MASK;
         } catch (InterruptedException e) {
             stop(process);
             throw e;
         } finally {
+            RUNNING.remove(process);
             cleanUp(stdout, stderr, input);
         }
+    }
+
+    /** Processes still running; they are stopped when the JVM exits, for example on Ctrl+C. */
+    private static final java.util.Set<Process> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            for (Process process : RUNNING) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+            }
+        }, "jcobol-command-cleanup"));
+    }
+
+    /** The command line as shown in the job log, with arguments that contain blanks quoted. */
+    private static String display(List<String> command) {
+        List<String> parts = new ArrayList<>();
+        for (String part : command) {
+            parts.add(part.isEmpty() || part.chars().anyMatch(Character::isWhitespace) ? "\"" + part + "\"" : part);
+        }
+        return String.join(" ", parts);
+    }
+
+    /** The character encoding of the process: {@code encoding}, or the data encoding of the job. */
+    private Charset encoding(String name, StepContext context) {
+        String encoding = value(name, "encoding");
+        return encoding == null ? context.dataCharset() : Charset.forName(encoding);
     }
 
     /** Copies captured output to the spool and removes work files; failures do not hide the result. */
@@ -341,7 +411,7 @@ public final class CommandLauncher implements ProgramLauncher {
                 for (String line : dd.lines()) {
                     content.append(line).append(System.lineSeparator());
                 }
-                Files.write(path, content.toString().getBytes(context.dataCharset()));
+                Files.write(path, content.toString().getBytes(encoding(name, context)));
             }
             files.put(dd.name(), path.toAbsolutePath());
         }
@@ -436,39 +506,60 @@ public final class CommandLauncher implements ProgramLauncher {
         return result;
     }
 
-    /** Where a standard output stream goes, and what to do with it after the process ends. */
-    private record Output(ProcessBuilder.Redirect redirect, Path temporary, StepContext context, String name) {
+    /**
+     * Where a standard output stream goes. The process writes to a temporary file; when it ends,
+     * the output is converted from the process encoding and written to its DD (a dataset in the
+     * data encoding, SYSOUT in UTF-8) or, without a DD, to a spool file if it is not empty.
+     */
+    private record Output(
+            ProcessBuilder.Redirect redirect,
+            Path temporary,
+            StepContext context,
+            String name,
+            AllocatedDd dd,
+            Charset encoding) {
 
         void finish() throws IOException {
             if (temporary == null) {
                 return;
             }
-            if (Files.size(temporary) > 0) {
-                Path spool = context.spool(name);
-                if (spool != null) {
-                    Files.write(spool, Files.readAllBytes(temporary));
-                } else {
-                    System.out.write(Files.readAllBytes(temporary));
-                    System.out.flush();
+            try {
+                byte[] bytes = Files.readAllBytes(temporary);
+                if (dd == null) {
+                    if (bytes.length == 0) {
+                        return;
+                    }
+                    byte[] text = convert(bytes, StandardCharsets.UTF_8);
+                    Path spool = context.spool(name);
+                    if (spool != null) {
+                        Files.write(spool, text);
+                    } else {
+                        System.out.write(text);
+                        System.out.flush();
+                    }
+                    return;
                 }
+                boolean sysout = dd.kind() == AllocatedDd.Kind.SYSOUT;
+                byte[] data = convert(bytes, sysout ? StandardCharsets.UTF_8 : context.dataCharset());
+                Files.write(dd.path(), data, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                        sysout || dd.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
             }
-            Files.deleteIfExists(temporary);
+        }
+
+        private byte[] convert(byte[] bytes, Charset target) {
+            return encoding.equals(target) ? bytes : new String(bytes, encoding).getBytes(target);
         }
     }
 
-    private static Output output(StepContext context, String ddName, Path work) throws IOException {
-        Optional<AllocatedDd> dd = context.dd(ddName);
-        if (dd.isPresent()) {
-            AllocatedDd allocated = dd.get();
-            if (allocated.dummy()) {
-                return new Output(ProcessBuilder.Redirect.DISCARD, null, context, ddName);
-            }
-            boolean append = allocated.append() || allocated.kind() == AllocatedDd.Kind.SYSOUT;
-            return new Output(append
-                    ? ProcessBuilder.Redirect.appendTo(allocated.path().toFile())
-                    : ProcessBuilder.Redirect.to(allocated.path().toFile()), null, context, ddName);
+    private static Output output(StepContext context, String ddName, Path work, Charset encoding)
+            throws IOException {
+        AllocatedDd dd = context.dd(ddName).orElse(null);
+        if (dd != null && dd.dummy()) {
+            return new Output(ProcessBuilder.Redirect.DISCARD, null, context, ddName, dd, encoding);
         }
         Path temporary = Files.createTempFile(work, ddName.toLowerCase(Locale.ROOT), ".txt");
-        return new Output(ProcessBuilder.Redirect.to(temporary.toFile()), temporary, context, ddName);
+        return new Output(ProcessBuilder.Redirect.to(temporary.toFile()), temporary, context, ddName, dd, encoding);
     }
 }

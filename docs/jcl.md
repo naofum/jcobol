@@ -320,10 +320,22 @@ BPXBATCH.enabled = true
 | `NAME.workdir` | Working directory, relative to the registry file (default: the current directory). |
 | `NAME.timeout` | Time limit in seconds. `EXEC TIME=` also applies; the shorter one wins. |
 | `NAME.records` | `fixed` (default): in-stream data DD files are 80-byte records without line separators, as for COBOL. `text`: the process gets a copy as text lines. |
+| `NAME.encoding` | Character encoding of the process: standard input, `records=text` copies, and standard output and error (default: the data encoding of the job, UTF-8 or CP932 with `--legacy`). Output is converted to UTF-8 for SYSOUT and spool files, and to the data encoding for datasets. On Windows, `cmd.exe` and many tools write the console code page, for example `NAME.encoding.windows = MS932`. |
+| `NAME.log` | `full` (default): the job log shows the command line; `command`: only the program; `none`: nothing. |
 | `NAME.env.VAR` | An environment variable. |
 | `KEY.windows`, `KEY.unix` | An operating-system variant of any key, used instead of the plain key. |
 
-The program name must be a valid MVS name (1-8 characters).
+The program name must be a valid MVS name (1-8 characters). A `command` that is a Windows
+batch file (`.bat`, `.cmd`) is rejected: Windows runs batch files through `cmd.exe`, which
+would interpret characters such as `&` and `|` in PARM as further commands. Register
+`cmd.exe` with `/c` instead to run a batch file on purpose. Tools installed as `.cmd`
+wrappers (for example `npm`) therefore need `cmd.exe /c` too.
+
+| Job log message | Meaning |
+|---|---|
+| `JCB001I name STARTED - command line` | The process was started |
+| `JCB002I name ENDED - EXIT CODE n` | The process ended; the return code is `n` modulo 4096 |
+| `JCB003I name STOPPED - TIME LIMIT n SECONDS EXCEEDED` | The process was stopped (`S322`) |
 
 | Step | Process |
 |---|---|
@@ -337,7 +349,8 @@ The program name must be a valid MVS name (1-8 characters).
 | `${DD:name}` without that DD | `IEC130I`, abnormal end `U0016` |
 
 `DISP` processing happens after the process ends, as for other programs. `EXEC TIME=` is
-enforced only for external commands.
+enforced only for external commands. When the runner itself is stopped (for example with
+Ctrl+C), running processes and their children are stopped too.
 
 ### BPXBATCH
 
@@ -352,7 +365,8 @@ With `BPXBATCH.enabled = true`, `EXEC PGM=BPXBATCH` works as on z/OS:
 `STDPARM` DD replaces PARM (its lines are joined with blanks), and `STDENV` DD adds
 `VAR=value` environment variables. `STDIN`, `STDOUT`, and `STDERR` are DD statements
 (`DSN=`, `SYSOUT=`, in-stream data); z/OS `PATH=` DD statements are not supported. The other
-`BPXBATCH.` keys (`workdir`, `timeout`, `records`, `env.VAR`) work as for registered commands.
+`BPXBATCH.` keys (`workdir`, `timeout`, `records`, `encoding`, `log`, `env.VAR`) work as for
+registered commands.
 `BPXBATCH` can run any command, so enable it only for trusted JCL.
 
 ## Utilities

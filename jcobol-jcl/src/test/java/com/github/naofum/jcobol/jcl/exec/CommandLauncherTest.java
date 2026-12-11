@@ -47,6 +47,11 @@ class CommandLauncherTest {
             "public class Probe {",
             "    public static void main(String[] args) throws Exception {",
             "        if (args[0].equals(\"sleep\")) { Thread.sleep(60_000); }",
+            "        if (args[0].equals(\"sjis\")) {",
+            "            System.out.write(\"\\u65e5\\u672c\\u8a9e\\n\".getBytes(\"MS932\"));",
+            "            System.out.flush();",
+            "            System.exit(0);",
+            "        }",
             "        for (int i = 1; i < args.length; i++) { System.out.println(\"arg:\" + args[i]); }",
             "        System.out.println(\"in-size:\" + Files.size(Path.of(System.getenv(\"DD_IN\"))));",
             "        System.out.println(\"step:\" + System.getenv(\"JCOBOL_STEPNAME\") + \"/\"",
@@ -83,6 +88,10 @@ class CommandLauncherTest {
         registry.setProperty("SLOW.args", "\"" + probe + "\" sleep");
         registry.setProperty("SLOW.timeout", "2");
         registry.setProperty("BROKEN.command", "no-such-program-for-jcobol");
+        registry.setProperty("SJIS.command", java);
+        registry.setProperty("SJIS.args", "\"" + probe + "\" sjis");
+        registry.setProperty("SJIS.encoding", "MS932");
+        registry.setProperty("SJIS.log", "none");
     }
 
     private JobResult run(String... lines) throws IOException {
@@ -181,6 +190,37 @@ class CommandLauncherTest {
         assertThat(spool(result, "S1.STDOUT")).containsExactly("hello");
         assertThat(spool(result, "S3.STDOUT")).containsExactly("blue");
         assertThat(spool(result, "S4.STDOUT")).containsExactly("direct");
+    }
+
+    @Test
+    void convertsOutputFromTheProcessEncodingAndLogsCommands() throws IOException {
+        JobResult result = run(
+                "//MYJOB JOB",
+                "//S1 EXEC PGM=SJIS",
+                "//S2 EXEC PGM=SJIS",
+                "//STDOUT DD DSN=MY.TEXT,DISP=(NEW,CATLG)",
+                "//S3 EXEC PGM=PROBE",
+                "//IN DD DUMMY",
+                "//OUT DD DUMMY");
+
+        assertThat(spool(result, "S1.STDOUT")).containsExactly("\u65e5\u672c\u8a9e");
+        assertThat(directory.resolve("datasets").resolve("MY.TEXT"))
+                .hasContent("\u65e5\u672c\u8a9e");
+        List<String> messages = Files.readAllLines(result.directory().resolve("JESYSMSG"));
+        assertThat(messages).noneMatch(line -> line.contains("JCB001I SJIS"));
+        assertThat(messages).anyMatch(line -> line.startsWith("JCB001I PROBE STARTED - ")
+                && line.contains("Probe.java") && line.endsWith(" echo S3"));
+        assertThat(messages).contains("JCB002I PROBE ENDED - EXIT CODE 3");
+    }
+
+    @Test
+    void rejectsBatchFiles() {
+        Properties batch = new Properties();
+        batch.setProperty("RUN.command.windows", "scripts\\run.cmd");
+        batch.setProperty("RUN.command", "run.sh");
+        assertThatThrownBy(() -> CommandLauncher.of(batch, directory))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("batch file");
     }
 
     @Test
