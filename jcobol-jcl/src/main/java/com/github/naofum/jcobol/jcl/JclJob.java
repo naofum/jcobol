@@ -26,17 +26,20 @@ import java.util.Objects;
  * @param jobLib the {@code JOBLIB} DD, or {@code null}
  * @param steps the steps in execution order
  * @param listing the expanded JCL listing, one line per element
+ * @param messages statement messages such as {@code IEF653I}, with statement numbers
  */
 public record JclJob(
         String name,
         JclOperands parameters,
         JclDd jobLib,
         List<JclStep> steps,
-        List<String> listing) {
+        List<String> listing,
+        List<String> messages) {
 
     public JclJob {
         Objects.requireNonNull(parameters, "parameters");
         steps = List.copyOf(steps);
         listing = List.copyOf(listing);
+        messages = List.copyOf(messages);
     }
 }

@@ -45,9 +45,8 @@ final class Iebgener implements StepProgram {
     public int run(StepContext context) throws IOException {
         Optional<AllocatedDd> sysprint = context.dd("SYSPRINT");
         List<String> messages = new ArrayList<>();
-        messages.add("DATA SET UTILITY - GENERATE");
+        messages.add(String.format("%-98sPAGE 0001", "DATA SET UTILITY - GENERATE"));
         int returnCode = copy(context, messages);
-        messages.add(returnCode == 0 ? "PROCESSING ENDED AT EOD" : "PROCESSING ENDED - RETURN CODE " + returnCode);
         if (sysprint.isPresent() && !sysprint.get().dummy()) {
             Files.write(sysprint.get().path(), messages, StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -57,18 +56,32 @@ final class Iebgener implements StepProgram {
 
     private static int copy(StepContext context, List<String> messages) throws IOException {
         Optional<AllocatedDd> sysin = context.dd("SYSIN");
-        if (sysin.isPresent() && !sysin.get().dummy() && hasStatements(sysin.get())) {
-            messages.add("CONTROL STATEMENTS ARE NOT SUPPORTED; USE SYSIN DD DUMMY");
-            return ERROR;
-        }
         Optional<AllocatedDd> input = context.dd("SYSUT1");
         Optional<AllocatedDd> output = context.dd("SYSUT2");
-        if (input.isEmpty() || output.isEmpty()) {
-            messages.add((input.isEmpty() ? "SYSUT1" : "SYSUT2") + " DD STATEMENT MISSING");
+        messages.add("");
+        messages.add("");
+        for (String name : List.of("SYSIN", "SYSUT1", "SYSUT2")) {
+            if (context.dd(name).isEmpty()) {
+                messages.add(String.format("IEB316I DDNAME %-8s CANNOT BE OPENED", name));
+                return ERROR;
+            }
+        }
+        if (!sysin.get().dummy() && hasStatements(sysin.get())) {
+            messages.add("JCOBOL IEBGENER SUPPORTS ONLY SYSIN DD DUMMY; CONTROL STATEMENTS ARE NOT SUPPORTED");
             return ERROR;
         }
         AllocatedDd from = input.get();
         AllocatedDd to = output.get();
+        boolean copied = to.recordFormat() == null && to.recordLength() <= 0;
+        if (copied) {
+            messages.add("IEB352I WARNING : OUTPUT RECFM/LRECL/BLKSIZE COPIED FROM INPUT");
+            if (from.dummy() && from.recordFormat() == null && from.recordLength() <= 0) {
+                messages.add("IEB317I JOB TERMINATED,NO INPUT BLKSIZE/LRECL");
+                return ERROR;
+            }
+        }
+        messages.add("");
+        messages.add("PROCESSING ENDED AT EOD");
         if (to.dummy()) {
             return 0;
         }

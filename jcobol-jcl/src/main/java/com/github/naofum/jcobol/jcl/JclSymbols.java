@@ -25,8 +25,8 @@ import java.util.Set;
  * Symbolic parameter substitution in procedure statements.
  *
  * <p>{@code &NAME} is replaced by its value; a period directly after the name is a delimiter and
- * is removed. {@code &&NAME} (a temporary dataset name) and text inside apostrophes are left
- * unchanged. A name without a value is left as written.
+ * is removed. {@code &&NAME} (a temporary dataset name) is left unchanged. Symbols inside
+ * apostrophes are substituted too, as on MVS. A name without a value is left as written.
  */
 public final class JclSymbols {
 
@@ -43,12 +43,6 @@ public final class JclSymbols {
         int index = 0;
         while (index < text.length()) {
             char character = text.charAt(index);
-            if (character == '\'') {
-                int end = quotedEnd(text, index);
-                result.append(text, index, end);
-                index = end;
-                continue;
-            }
             if (character != '&') {
                 result.append(character);
                 index++;
@@ -84,18 +78,13 @@ public final class JclSymbols {
     }
 
     /**
-     * Symbolic references ({@code &NAME}, not {@code &&NAME}) left in a value outside
-     * apostrophes.
+     * Symbolic references ({@code &NAME}, not {@code &&NAME}) left in a value.
      */
     public static List<String> references(String text) {
         List<String> names = new ArrayList<>();
         int index = 0;
         while (index < text.length()) {
             char character = text.charAt(index);
-            if (character == '\'') {
-                index = quotedEnd(text, index);
-                continue;
-            }
             if (character == '&') {
                 if (index + 1 < text.length() && text.charAt(index + 1) == '&') {
                     index = nameEnd(text, index + 2);
@@ -125,20 +114,5 @@ public final class JclSymbols {
         boolean letter = (character >= 'A' && character <= 'Z')
                 || character == '$' || character == '#' || character == '@';
         return letter || (!first && character >= '0' && character <= '9');
-    }
-
-    private static int quotedEnd(String text, int start) {
-        int index = start + 1;
-        while (index < text.length()) {
-            if (text.charAt(index) == '\'') {
-                if (index + 1 < text.length() && text.charAt(index + 1) == '\'') {
-                    index += 2;
-                    continue;
-                }
-                return index + 1;
-            }
-            index++;
-        }
-        return text.length();
     }
 }

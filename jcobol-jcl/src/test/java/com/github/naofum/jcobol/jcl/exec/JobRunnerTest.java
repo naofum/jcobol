@@ -117,6 +117,7 @@ class JobRunnerTest {
                 "IEF272I MYJOB S4 - STEP WAS NOT EXECUTED.",
                 "IEF202I MYJOB S5 - STEP WAS NOT RUN BECAUSE OF CONDITION CODES",
                 "IEF272I MYJOB S5 - STEP WAS NOT EXECUTED.",
+                "IEF202I MYJOB S6 - STEP WAS NOT RUN BECAUSE OF COND=ONLY",
                 "IEF272I MYJOB S6 - STEP WAS NOT EXECUTED.");
     }
 
@@ -138,9 +139,11 @@ class JobRunnerTest {
         assertThat(result.steps().get(4).abendCode()).isEqualTo("S806");
         assertThat(result.exitCode()).isEqualTo(JobResult.FAILURE_EXIT_CODE);
         assertThat(systemMessages(result)).contains(
-                "IEF450I MYJOB S1 - ABEND=S000 U4038 REASON=00000000",
-                "CSV003I REQUESTED MODULE NOSUCH NOT FOUND",
-                "IEF450I MYJOB S5 - ABEND=S806 U0000 REASON=00000000");
+                "IEF472I MYJOB S1 - COMPLETION CODE - SYSTEM=000 USER=4038",
+                "IEA703I 806- 4 MYJOB    S5       MODULE ACCESSED NOSUCH",
+                "IEF472I MYJOB S5 - COMPLETION CODE - SYSTEM=806 USER=0000");
+        assertThat(Files.readAllLines(result.directory().resolve("JESMSGLG"))).contains(
+                " 1.02.03 JOB    1  IEF450I MYJOB S1 - ABEND S000 U4038 - TIME=01.02.03");
         assertThat(Files.readString(result.directory().resolve("S1.SYSOUT")))
                 .contains("java.lang.IllegalStateException: boom");
     }
@@ -176,7 +179,8 @@ class JobRunnerTest {
         assertThat(calls).isEmpty();
         assertThat(scan.jobId()).isEqualTo("JOB00002");
         assertThat(Files.readAllLines(scan.directory().resolve("JESJCL")))
-                .containsExactly("        1 //MYJOB JOB TYPRUN=SCAN", "        2 //S1 EXEC PGM=RC0");
+                .containsExactly(String.format("%-82sJOB%5d", "    1     //MYJOB JOB TYPRUN=SCAN", 2),
+                        "    2     //S1 EXEC PGM=RC0");
     }
 
     @Test
@@ -270,7 +274,9 @@ class JobRunnerTest {
         assertThat(Files.readAllLines(result.directory().resolve("S2.SYSUT2")))
                 .containsExactly("LINE ONE", "LINE TWO");
         assertThat(Files.readAllLines(result.directory().resolve("S1.SYSPRINT")))
-                .containsExactly("DATA SET UTILITY - GENERATE", "PROCESSING ENDED AT EOD");
+                .containsExactly(String.format("%-98sPAGE 0001", "DATA SET UTILITY - GENERATE"), "", "",
+                        "IEB352I WARNING : OUTPUT RECFM/LRECL/BLKSIZE COPIED FROM INPUT", "",
+                        "PROCESSING ENDED AT EOD");
         assertThat(Files.readString(datasets.resolve("MY.COPY"))).isEqualTo("LINE ONE  LINE TWO  ");
         assertThat(systemMessages(result)).contains(
                 "IEF285I   SYS26345.T010203.RA000.MYJOB.COPY            PASSED",

@@ -19,3 +19,6 @@ Thumbs.db
 
 # JCOBOL output
 build/jcobol/
+
+# Raw MVS printouts recorded by MvsRecorder
+tools/mvs/cases/*.mvs.txt

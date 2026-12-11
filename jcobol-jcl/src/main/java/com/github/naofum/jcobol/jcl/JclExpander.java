@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Expands a job: in-stream and cataloged procedures, symbolic parameters, and EXEC and DD
@@ -39,6 +40,11 @@ public final class JclExpander {
     private static final Set<String> EXEC_KEYWORDS = Set.of(
             "PARM", "COND", "REGION", "TIME", "ACCT", "DPRTY", "RD", "ADDRSPC", "PERFORM",
             "DYNAMNBR");
+
+    /** Listing prefix that keeps a card as written, for in-stream procedure definitions. */
+    private static final String DEFINITION = "//";
+
+    private static final Pattern PASSWORD = Pattern.compile("PASSWORD=[^,\\s]*");
 
     private final ProcedureLibrary library;
 
@@ -59,6 +65,7 @@ public final class JclExpander {
 
         private final List<JclStatement> statements;
         private final List<String> listing = new ArrayList<>();
+        private final List<String> messages = new ArrayList<>();
         private final Map<String, List<JclStatement>> inStreamProcedures = new HashMap<>();
         private final List<JclStep> steps = new ArrayList<>();
         private int number;
@@ -80,7 +87,7 @@ public final class JclExpander {
             if (job.name() == null) {
                 throw new JclException("The JOB statement needs a job name", job);
             }
-            print(job, null);
+            print(job, null, true);
             index = printComments(index + 1);
 
             JclDd jobLib = null;
@@ -90,7 +97,7 @@ public final class JclExpander {
                 while (index < statements.size() && isDd(statements.get(index), null)) {
                     group.add(statements.get(index++));
                 }
-                group.forEach(statement -> print(statement, null));
+                group.forEach(statement -> print(statement, null, true));
                 jobLib = toDd(group);
             }
 
@@ -98,7 +105,7 @@ public final class JclExpander {
                 JclStatement statement = statements.get(index);
                 switch (statement.kind()) {
                     case COMMENT, JES2 -> {
-                        print(statement, null);
+                        print(statement, null, true);
                         index++;
                     }
                     case JOB -> throw new JclException(
@@ -120,13 +127,13 @@ public final class JclExpander {
                 throw new JclException(
                         "The job has " + steps.size() + " steps; the limit is " + MAX_STEPS, job);
             }
-            return new JclJob(job.name(), job.operands(), jobLib, steps, listing);
+            return new JclJob(job.name(), job.operands(), jobLib, steps, listing, messages);
         }
 
         private int printComments(int start) {
             int index = start;
             while (index < statements.size() && isComment(statements.get(index))) {
-                print(statements.get(index), null);
+                print(statements.get(index), null, true);
                 index++;
             }
             return index;
@@ -138,14 +145,14 @@ public final class JclExpander {
                 throw new JclException("An in-stream PROC statement needs a procedure name", proc);
             }
             requireKeywordsOnly(proc);
-            print(proc, null);
+            print(proc, DEFINITION, false);
             List<JclStatement> body = new ArrayList<>();
             body.add(proc);
             for (int index = start + 1; index < statements.size(); index++) {
                 JclStatement statement = statements.get(index);
                 switch (statement.kind()) {
                     case PEND -> {
-                        print(statement, null);
+                        print(statement, DEFINITION, false);
                         body.add(statement);
                         if (inStreamProcedures.putIfAbsent(proc.name(), body) != null) {
                             throw new JclException(
@@ -163,7 +170,7 @@ public final class JclExpander {
                             throw new JclException(
                                     "In-stream data is not allowed in a procedure", statement);
                         }
-                        print(statement, null);
+                        print(statement, DEFINITION, false);
                         body.add(statement);
                     }
                 }
@@ -190,8 +197,8 @@ public final class JclExpander {
                     throw new JclException(
                             "PGM=* backward references are not supported", exec);
                 }
-                print(exec, null);
-                items.forEach(item -> print(item, null));
+                print(exec, null, true);
+                items.forEach(item -> print(item, null, true));
                 List<JclStatement> dds = new ArrayList<>();
                 for (JclStatement item : items) {
                     if (item.kind() == JclStatement.Kind.DD) {
@@ -231,10 +238,10 @@ public final class JclExpander {
             String normal = inStream ? "++" : "XX";
             String overridden = inStream ? "+/" : "X/";
 
-            print(exec, null);
+            print(exec, null, true);
             for (JclStatement item : items) {
                 if (isComment(item)) {
-                    print(item, null);
+                    print(item, null, true);
                 }
             }
 
@@ -361,15 +368,27 @@ public final class JclExpander {
                 if (statement.kind() == JclStatement.Kind.PEND) {
                     printAdditions(procSteps.get(procSteps.size() - 1));
                     additionsPrinted = true;
+                    continue;
                 }
-                if (entry.group != null && entry.part == 0 && entry.group.overrides != null) {
-                    entry.group.overrides.forEach(override -> print(override, null));
+                if (isComment(statement)) {
+                    print(statement, normal, true);
+                    continue;
                 }
-                boolean isOverridden = entry.group != null
-                        && entry.group.overriddenParts.contains(entry.part);
-                print(statement, isOverridden ? overridden : normal);
+                Group group = entry.group;
+                if (group != null && group.overrides != null && entry.part < group.overrides.size()) {
+                    print(group.overrides.get(entry.part), null, true);
+                    print(statement, overridden, false);
+                } else {
+                    print(statement, normal, true);
+                }
                 if (entry.substitution != null) {
-                    listing.add("          IEF653I SUBSTITUTION JCL - " + entry.substitution);
+                    messages.add(String.format(
+                            "%5d     IEF653I SUBSTITUTION JCL - %s", number, entry.substitution));
+                }
+                if (group != null && group.overrides != null && entry.part == group.originalCount - 1) {
+                    for (int extra = group.originalCount; extra < group.overrides.size(); extra++) {
+                        print(group.overrides.get(extra), null, true);
+                    }
                 }
             }
             if (!additionsPrinted) {
@@ -494,20 +513,29 @@ public final class JclExpander {
             }
             step.additionsPrinted = true;
             for (Addition addition : step.additions) {
-                addition.statements.forEach(statement -> print(statement, null));
+                addition.statements.forEach(statement -> print(statement, null, true));
             }
         }
 
-        private void print(JclStatement statement, String prefix) {
-            boolean numbered = !isComment(statement);
+        /**
+         * Lists a statement. {@code prefix} replaces {@code //} ({@link #DEFINITION} keeps the card
+         * as written); comment statements are listed as {@code ***} and are never numbered.
+         */
+        private void print(JclStatement statement, String prefix, boolean numbered) {
+            boolean comment = isComment(statement);
             boolean first = true;
             for (JclCard card : statement.cards()) {
                 String text = card.listingText();
-                if (prefix != null && text.startsWith("//")) {
+                if (statement.kind() == JclStatement.Kind.COMMENT && !DEFINITION.equals(prefix)) {
+                    text = "***" + text.substring(3);
+                } else if (prefix != null && !DEFINITION.equals(prefix) && text.startsWith("//")) {
                     text = prefix + text.substring(2);
                 }
-                if (first && numbered) {
-                    listing.add(String.format("%9d %s", ++number, text));
+                if (statement.kind() == JclStatement.Kind.JOB) {
+                    text = PASSWORD.matcher(text).replaceAll("PASSWORD=");
+                }
+                if (first && numbered && !comment) {
+                    listing.add(String.format("%5d     %s", ++number, text));
                 } else {
                     listing.add("          " + text);
                 }
@@ -652,7 +680,7 @@ public final class JclExpander {
     private static final class Group {
         private final String name;
         private final List<JclDd.Part> parts = new ArrayList<>();
-        private final Set<Integer> overriddenParts = new TreeSet<>();
+        private int originalCount;
         private List<JclStatement> overrides;
 
         Group(String name) {
@@ -661,14 +689,11 @@ public final class JclExpander {
 
         void override(List<JclStatement> statements) {
             overrides = statements;
+            originalCount = parts.size();
             for (int index = 0; index < statements.size(); index++) {
                 JclStatement statement = statements.get(index);
-                if (index < parts.size()) {
-                    JclDd.Part merged = merge(parts.get(index), statement);
-                    if (merged != parts.get(index)) {
-                        overriddenParts.add(index);
-                    }
-                    parts.set(index, merged);
+                if (index < originalCount) {
+                    parts.set(index, merge(parts.get(index), statement));
                 } else {
                     parts.add(new JclDd.Part(statement.operands(), statement.data()));
                 }

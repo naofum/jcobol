@@ -49,9 +49,4 @@ public final class StepAbendException extends RuntimeException {
     public String code() {
         return code;
     }
-
-    /** The code in the {@code IEF450I} form, such as {@code S806 U0000} or {@code S000 U4038}. */
-    public static String messageForm(String code) {
-        return code.startsWith("S") ? code + " U0000" : "S000 " + code;
-    }
 }

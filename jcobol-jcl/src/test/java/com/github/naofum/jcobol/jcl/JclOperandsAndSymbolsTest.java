@@ -55,9 +55,9 @@ class JclOperandsAndSymbolsTest {
                 Map.of("HLQ", "MY", "UNIT", "SYSDA"));
 
         assertThat(result.text())
-                .isEqualTo("DSN=MY.DATA,UNIT=SYSDA,PARM='&HLQ',SPACE=&&TEMP,X=&NONE");
+                .isEqualTo("DSN=MY.DATA,UNIT=SYSDA,PARM='MY',SPACE=&&TEMP,X=&NONE");
         assertThat(result.used()).containsExactlyInAnyOrder("HLQ", "UNIT");
-        assertThat(JclSymbols.references("A&B,&&C,'&D',&E.F")).containsExactly("B", "E");
+        assertThat(JclSymbols.references("A&B,&&C,'&D',&E.F")).containsExactly("B", "D", "E");
     }
 
     @Test

@@ -69,15 +69,15 @@ class JclExpanderTest {
         assertThat(step1.dd("SYSIN").orElseThrow().data()).containsExactly("DATA");
         assertThat(job.steps().get(1).parameters().value("COND")).hasValue("(4,LT)");
         assertThat(job.listing()).containsExactly(
-                "        1 //MYJOB    JOB (ACCT),'ME'",
-                "        2 //JOBLIB   DD DSN=MY.LOAD,DISP=SHR",
-                "        3 //         DD DSN=MY.LOAD2,DISP=SHR",
-                "          //* comment",
-                "        4 //STEP1    EXEC PGM=PROG1,PARM='A,B'",
-                "        5 //IN       DD DSN=A.ONE,DISP=SHR",
-                "        6 //         DD DSN=A.TWO,DISP=SHR",
-                "        7 //SYSIN    DD *",
-                "        8 //STEP2    EXEC PGM=IEFBR14,COND=(4,LT)");
+                "    1     //MYJOB    JOB (ACCT),'ME'",
+                "    2     //JOBLIB   DD DSN=MY.LOAD,DISP=SHR",
+                "    3     //         DD DSN=MY.LOAD2,DISP=SHR",
+                "          *** comment",
+                "    4     //STEP1    EXEC PGM=PROG1,PARM='A,B'",
+                "    5     //IN       DD DSN=A.ONE,DISP=SHR",
+                "    6     //         DD DSN=A.TWO,DISP=SHR",
+                "    7     //SYSIN    DD *",
+                "    8     //STEP2    EXEC PGM=IEFBR14,COND=(4,LT)");
     }
 
     @Test
@@ -102,22 +102,22 @@ class JclExpanderTest {
         assertThat(step.dd("SYSUT2").orElseThrow().parameters().value("DSN"))
                 .hasValue("PROD.OUTPUT");
         assertThat(job.listing()).containsExactly(
-                "        1 //MYJOB    JOB",
-                "        2 //COPY     PROC HLQ=TEST,OUT=OUTPUT",
-                "        3 //GEN      EXEC PGM=IEBGENER",
-                "        4 //SYSUT1   DD DSN=&HLQ..INPUT,DISP=SHR",
-                "        5 //SYSUT2   DD DSN=&HLQ..&OUT,DISP=(NEW,CATLG)",
-                "        6 //SYSIN    DD DUMMY",
-                "        7 //         PEND",
-                "        8 //RUN      EXEC COPY,HLQ=PROD",
-                "        9 ++COPY     PROC HLQ=TEST,OUT=OUTPUT",
-                "       10 ++GEN      EXEC PGM=IEBGENER",
-                "       11 ++SYSUT1   DD DSN=&HLQ..INPUT,DISP=SHR",
-                "          IEF653I SUBSTITUTION JCL - DSN=PROD.INPUT,DISP=SHR",
-                "       12 ++SYSUT2   DD DSN=&HLQ..&OUT,DISP=(NEW,CATLG)",
-                "          IEF653I SUBSTITUTION JCL - DSN=PROD.OUTPUT,DISP=(NEW,CATLG)",
-                "       13 ++SYSIN    DD DUMMY",
-                "       14 ++         PEND");
+                "    1     //MYJOB    JOB",
+                "          //COPY     PROC HLQ=TEST,OUT=OUTPUT",
+                "          //GEN      EXEC PGM=IEBGENER",
+                "          //SYSUT1   DD DSN=&HLQ..INPUT,DISP=SHR",
+                "          //SYSUT2   DD DSN=&HLQ..&OUT,DISP=(NEW,CATLG)",
+                "          //SYSIN    DD DUMMY",
+                "          //         PEND",
+                "    2     //RUN      EXEC COPY,HLQ=PROD",
+                "    3     ++COPY     PROC HLQ=TEST,OUT=OUTPUT",
+                "    4     ++GEN      EXEC PGM=IEBGENER",
+                "    5     ++SYSUT1   DD DSN=&HLQ..INPUT,DISP=SHR",
+                "    6     ++SYSUT2   DD DSN=&HLQ..&OUT,DISP=(NEW,CATLG)",
+                "    7     ++SYSIN    DD DUMMY");
+        assertThat(job.messages()).containsExactly(
+                "    5     IEF653I SUBSTITUTION JCL - DSN=PROD.INPUT,DISP=SHR",
+                "    6     IEF653I SUBSTITUTION JCL - DSN=PROD.OUTPUT,DISP=(NEW,CATLG)");
     }
 
     @Test
@@ -152,17 +152,17 @@ class JclExpanderTest {
         assertThat(report.parameters().toText()).isEqualTo("*");
         assertThat(report.data()).containsExactly("LINE");
         assertThat(job.listing()).containsExactly(
-                "        1 //MYJOB    JOB",
-                "        2 //RUN      EXEC TWOSTEP,PARM=NEW,COND=(8,LT),PARM.S2='X,Y'",
-                "        3 XXTWOSTEP  PROC",
-                "        4 XXS1       EXEC PGM=PROG1,PARM=ONE",
-                "        5 XXIN       DD DSN=A.IN,DISP=SHR",
-                "        6 //S1.OUT   DD DSN=B.OUT,UNIT=",
-                "        7 X/OUT      DD DSN=A.OUT,DISP=(NEW,CATLG),UNIT=SYSDA",
-                "        8 //S1.EXTRA DD DUMMY",
-                "        9 XXS2       EXEC PGM=PROG2,PARM=TWO",
-                "       10 //S2.REPORT DD *",
-                "       11 X/REPORT   DD SYSOUT=A");
+                "    1     //MYJOB    JOB",
+                "    2     //RUN      EXEC TWOSTEP,PARM=NEW,COND=(8,LT),PARM.S2='X,Y'",
+                "    3     XXTWOSTEP  PROC",
+                "    4     XXS1       EXEC PGM=PROG1,PARM=ONE",
+                "    5     XXIN       DD DSN=A.IN,DISP=SHR",
+                "    6     //S1.OUT   DD DSN=B.OUT,UNIT=",
+                "          X/OUT      DD DSN=A.OUT,DISP=(NEW,CATLG),UNIT=SYSDA",
+                "    7     //S1.EXTRA DD DUMMY",
+                "    8     XXS2       EXEC PGM=PROG2,PARM=TWO",
+                "    9     //S2.REPORT DD *",
+                "          X/REPORT   DD SYSOUT=A");
     }
 
     @Test
@@ -205,14 +205,14 @@ class JclExpanderTest {
     void stripsEnclosingApostrophesFromSymbolicValues() {
         ProcedureLibrary library = library(Map.of("P", jcl(
                 "//P PROC",
-                "//S1 EXEC PGM=X,PARM='&OPT'",
+                "//S1 EXEC PGM=X,PARM='&LIB'",
                 "//IN DD DSN=&LIB..DATA,DISP=SHR")));
 
         JclJob job = expand(library, "//MYJOB JOB", "//RUN EXEC P,LIB='MY.HLQ'");
 
         assertThat(job.steps().get(0).dd("IN").orElseThrow().parameters().value("DSN"))
                 .hasValue("MY.HLQ.DATA");
-        assertThat(job.steps().get(0).parameters().value("PARM")).hasValue("'&OPT'");
+        assertThat(job.steps().get(0).parameters().value("PARM")).hasValue("'MY.HLQ'");
     }
 
     @Test

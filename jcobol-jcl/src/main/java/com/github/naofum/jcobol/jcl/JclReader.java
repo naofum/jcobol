@@ -115,7 +115,7 @@ public final class JclReader {
                 throw new JclException("In-stream data before the first EXEC statement", card);
             }
             JclCard generated = new JclCard(card.source(), card.line(),
-                    "//SYSIN    DD *                       GENERATED STATEMENT");
+                    "//SYSIN     DD *               GENERATED STATEMENT");
             statements.add(new JclStatement(
                     JclStatement.Kind.DD, "SYSIN", "*", List.of(generated), List.of(), true));
             index = readData(cards, index, statements);

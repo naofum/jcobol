@@ -147,6 +147,7 @@ public final class JobRunner {
         private final Map<String, List<Integer>> generationSnapshot = new HashMap<>();
         private final List<Map<String, List<Allocation>>> stepAllocations = new ArrayList<>();
         private final Set<String> spoolNames = new HashSet<>();
+        private final List<Path> sysout = new ArrayList<>();
         private final StepResult[] results;
         private String jobId;
         private Path directory;
@@ -185,22 +186,31 @@ public final class JobRunner {
             directory = options.work().resolve(job.name() + "." + jobId);
             Files.createDirectories(directory);
             temp = directory.resolve("temp");
-            Files.write(directory.resolve("JESJCL"), job.listing(), StandardCharsets.UTF_8);
+            List<String> listing = new ArrayList<>(job.listing());
+            if (!listing.isEmpty()) {
+                listing.set(0, String.format("%-82sJOB%5d", listing.get(0), jobNumber()));
+            }
+            Files.write(directory.resolve("JESJCL"), listing, StandardCharsets.UTF_8);
+            if (!job.messages().isEmpty()) {
+                system(" STMT NO. MESSAGE");
+                job.messages().forEach(this::system);
+            }
             if (scan) {
                 log("$HASP108 " + job.name() + " TYPRUN=SCAN - JOB NOT RUN");
                 writeLogs();
-                return new JobResult(job.name(), jobId, directory, List.of(), false);
+                return new JobResult(job.name(), jobId, directory, List.of(), false, List.of());
             }
 
             log(String.format("$HASP373 %-8s STARTED", job.name()));
             log("IEF403I " + job.name() + " - STARTED - TIME=" + time());
             boolean jclError = false;
+            boolean endedByCondition = false;
             try {
                 List<Path> jobLibraries = jobLibraries();
                 boolean abended = false;
                 boolean ended = false;
                 for (int index = 0; index < steps.size(); index++) {
-                    stepAllocations.add(new HashMap<>());
+                    stepAllocations.add(new LinkedHashMap<>());
                     if (index < restart) {
                         continue;
                     }
@@ -210,8 +220,16 @@ public final class JobRunner {
                         continue;
                     }
                     Condition condition = conditions.get(index);
+                    if (ended) {
+                        results[index] = result(step, StepResult.Status.NOT_EXECUTED, 0, null);
+                        continue;
+                    }
                     boolean allowed = abended ? condition.even() || condition.only() : !condition.only();
-                    if (ended || !allowed) {
+                    if (!allowed) {
+                        if (!abended) {
+                            system("IEF202I " + job.name() + " " + label(step)
+                                    + " - STEP WAS NOT RUN BECAUSE OF COND=ONLY");
+                        }
                         system("IEF272I " + job.name() + " " + label(step) + " - STEP WAS NOT EXECUTED.");
                         results[index] = result(step, StepResult.Status.NOT_EXECUTED, 0, null);
                         continue;
@@ -230,8 +248,10 @@ public final class JobRunner {
                         case JCL_ERROR -> jclError = true;
                         case EXECUTED -> {
                             for (Condition.Test test : jobCondition.tests()) {
-                                if (test.holds(result.returnCode())) {
+                                if (!ended && test.holds(result.returnCode())) {
                                     ended = true;
+                                    log(String.format("IEF451I %s %s - ENDED BY CC %04d - TIME=%s",
+                                            job.name(), label(step), result.returnCode(), time()));
                                 }
                             }
                         }
@@ -239,15 +259,18 @@ public final class JobRunner {
                         }
                     }
                 }
+                endedByCondition = ended;
             } catch (AllocationFailure failure) {
                 system(failure.getMessage());
                 jclError = true;
             }
             if (jclError) {
-                log("IEF453I " + job.name() + " - JOB FAILED - JCL ERROR");
+                log("IEF453I " + job.name() + " - JOB FAILED - JCL ERROR - TIME=" + time());
             }
             endOfJob();
-            log("IEF404I " + job.name() + " - ENDED - TIME=" + time());
+            if (!jclError && !endedByCondition) {
+                log("IEF404I " + job.name() + " - ENDED - TIME=" + time());
+            }
             log(String.format("$HASP395 %-8s ENDED", job.name()));
             writeLogs();
             DatasetStore.deleteRecursively(temp);
@@ -257,7 +280,7 @@ public final class JobRunner {
                     list.add(result);
                 }
             }
-            return new JobResult(job.name(), jobId, directory, list, jclError);
+            return new JobResult(job.name(), jobId, directory, list, jclError, sysout);
         }
 
         private int restartIndex() {
@@ -335,7 +358,6 @@ public final class JobRunner {
                 throws IOException, AllocationFailure {
             JclStep step = steps.get(index);
             String label = label(step);
-            system("IEF236I ALLOC. FOR " + job.name() + " " + label);
             Map<String, List<Allocation>> allocations = stepAllocations.get(index);
             Map<String, AllocatedDd> dds = new LinkedHashMap<>();
             try {
@@ -355,6 +377,7 @@ public final class JobRunner {
                 system("IEF272I " + job.name() + " " + label + " - STEP WAS NOT EXECUTED.");
                 return result(step, StepResult.Status.JCL_ERROR, 0, null);
             }
+            system("IEF236I ALLOC. FOR " + job.name() + " " + label);
 
             List<Path> libraries = new ArrayList<>();
             List<Allocation> stepLib = allocations.get("STEPLIB");
@@ -376,7 +399,10 @@ public final class JobRunner {
                 }
             }
             if (found.isEmpty()) {
-                system("CSV003I REQUESTED MODULE " + program + " NOT FOUND");
+                String text = String.format("IEA703I 806- 4 %-8s %-8s MODULE ACCESSED %s", job.name(),
+                        step.procStepName() != null ? step.procStepName() : nullToEmpty(step.name()), program);
+                log(text);
+                system(text);
                 abend = StepAbendException.PROGRAM_NOT_FOUND;
             } else {
                 String parm;
@@ -411,10 +437,13 @@ public final class JobRunner {
                 }
             }
             if (abend != null) {
-                String text = "IEF450I " + job.name() + " " + label + " - ABEND="
-                        + StepAbendException.messageForm(abend) + " REASON=00000000";
-                system(text);
-                log(text);
+                boolean system = abend.startsWith("S");
+                String systemCode = system ? abend.substring(1) : "000";
+                String userCode = system ? "0000" : abend.substring(1);
+                system("IEF472I " + job.name() + " " + label + " - COMPLETION CODE - SYSTEM="
+                        + systemCode + " USER=" + userCode);
+                log("IEF450I " + job.name() + " " + label + " - ABEND S" + systemCode + " U" + userCode
+                        + " - TIME=" + time());
             } else {
                 system(String.format("IEF142I %s %s - STEP WAS EXECUTED - COND CODE %04d",
                         job.name(), label, returnCode));
@@ -531,7 +560,7 @@ public final class JobRunner {
                         recordFormat, recordLength, null);
             }
             if (dsn == null) {
-                dsn = "&&SYS" + String.format("%05d", ++unnamedTemporary);
+                dsn = "&&" + String.format("R%07d", ++unnamedTemporary);
             }
             return allocateDataset(index, ddName, dsn, parameters, recordFormat, recordLength);
         }
@@ -767,7 +796,10 @@ public final class JobRunner {
                     if (dataset == null || allocation.disposition() == null) {
                         continue;
                     }
-                    String disposition = allocation.disposition().effective(abend, allocation.created());
+                    Disposition coded = allocation.disposition();
+                    String disposition = "PASS".equals(coded.normal())
+                            ? "PASS"
+                            : coded.effective(abend, allocation.created());
                     if (dataset.temporary() && !disposition.equals("DELETE")) {
                         disposition = "PASS";
                     }
@@ -775,6 +807,9 @@ public final class JobRunner {
                         case "DELETE" -> {
                             delete(dataset);
                             passed.remove(dataset.key());
+                            if (!dataset.temporary() && !allocation.created()) {
+                                disposed(dataset, "UNCATALOGED");
+                            }
                             disposed(dataset, "DELETED");
                         }
                         case "PASS" -> {
@@ -834,7 +869,9 @@ public final class JobRunner {
             for (int number = 2; !spoolNames.add(unique); number++) {
                 unique = name + "." + number;
             }
-            return directory.resolve(unique);
+            Path path = directory.resolve(unique);
+            sysout.add(path);
+            return path;
         }
 
         private String nextJobId() throws IOException {
@@ -855,7 +892,13 @@ public final class JobRunner {
         }
 
         private void log(String message) {
-            messageLog.add(time() + " " + jobId + "  " + message);
+            LocalDateTime now = LocalDateTime.now(options.clock());
+            messageLog.add(String.format("%2d.%02d.%02d JOB%5d  %s",
+                    now.getHour(), now.getMinute(), now.getSecond(), jobNumber(), message));
+        }
+
+        private int jobNumber() {
+            return Integer.parseInt(jobId.substring(3));
         }
 
         private void system(String message) {
@@ -876,6 +919,10 @@ public final class JobRunner {
     static String label(JclStep step) {
         String name = step.name() == null ? "" : step.name();
         return step.procStepName() == null ? name : step.procStepName() + " " + name;
+    }
+
+    private static String nullToEmpty(String text) {
+        return text == null ? "" : text;
     }
 
     private static String dsn(JclOperands parameters) {

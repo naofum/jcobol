@@ -142,12 +142,17 @@ Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard 
   statement, or by the default on the `PROC` statement.
 - A period ends a symbolic name: `&LIB..LOAD` becomes `MY.LOAD` when `LIB=MY`.
 - `&&NAME` is a temporary dataset name, not a symbolic parameter.
-- Text inside apostrophes is not substituted.
+- Symbols are substituted inside apostrophes too, as on MVS: `PARM='&A&B'` with `A=1,B=3`
+  becomes `PARM='13'`.
 - Values containing special characters must be quoted on `EXEC`; the enclosing apostrophes
   are removed before substitution.
 - A symbolic parameter without a value in `DSN=` names a temporary dataset (`DSN=&TEMP`).
   Anywhere else it is a JCL error.
-- A substituted statement is listed with an `IEF653I SUBSTITUTION JCL` line.
+- A substituted statement is reported as `nnnnn     IEF653I SUBSTITUTION JCL - text` at the
+  top of `JESYSMSG`, with its statement number.
+- Lenient where MVS 3.8j is strict (as z/OS is): unquoted values may contain periods,
+  parentheses, and other special characters (MVS 3.8j: `IEF623I`), and a `PROC` default that is
+  not used in the procedure is accepted (MVS 3.8j: `IEF657I`).
 
 ## COND evaluation
 
@@ -190,7 +195,7 @@ For `EXEC PGM=name`:
 
 A program library dataset maps to a directory of compiled JCOBOL classes or a JAR file. The
 program name is the COBOL `PROGRAM-ID`. Programs called with `CALL` are looked up on the same
-libraries. A name that cannot be found ends the step abnormally (`S806`, with `CSV003I`).
+libraries. A name that cannot be found ends the step abnormally (`S806`, with `IEA703I`).
 
 ## Running a COBOL step
 
@@ -311,21 +316,39 @@ Each run writes a job directory:
 Job identifiers count up from the highest `JOBnnnnn` directory in the work directory. The
 job's temporary datasets and in-stream data live in `temp/` and are deleted at job end.
 
-Messages follow the MVS form so that they can be compared with MVS output. For a procedure
-step, `stepname` is shown as `procstep stepname`, as on MVS.
+Messages follow MVS 3.8j (checked against TK5) so that they can be compared with MVS output.
+For a procedure step, `stepname` is shown as `procstep stepname`, as on MVS.
 
-| Message | Meaning |
-|---|---|
-| `IEF236I ALLOC. FOR jobname stepname` | Step allocation |
-| `IEF142I jobname stepname - STEP WAS EXECUTED - COND CODE nnnn` | Normal step end |
-| `IEF202I jobname stepname - STEP WAS NOT RUN BECAUSE OF CONDITION CODES` | Step bypassed by `COND` |
-| `IEF272I jobname stepname - STEP WAS NOT EXECUTED.` | Step not run |
-| `IEF285I   dsname disposition` | `KEPT`, `DELETED`, `CATALOGED`, `UNCATALOGED`, `PASSED` |
-| `IEF450I jobname stepname - ABEND=Sxxx Uxxxx REASON=00000000` | Abnormal end |
-| `CSV003I REQUESTED MODULE name NOT FOUND` | Program not found (`S806`) |
-| `IEF212I jobname stepname ddname - DATA SET NOT FOUND` | `OLD`/`SHR` dataset missing |
-| `IEF253I jobname stepname ddname - DUPLICATE NAME ON DIRECT ACCESS VOLUME` | `NEW` dataset exists |
-| `IEF453I jobname - JOB FAILED - JCL ERROR` | The job ended because of a JCL error |
+The JCL listing (`JESJCL`) uses the MVS layout: statement numbers in columns 1-5, the card
+from column 11, the job number after the `JOB` statement, and the password masked. In-stream
+procedure definitions are listed unnumbered as written; comment statements are listed as
+`***`. In an expansion, `++`/`XX` mark procedure statements, an overriding statement is listed
+(numbered) before the overridden one, which is marked `+/`/`X/` and not numbered, and `PEND`
+is not listed. The generated statement for in-stream data without a DD is
+`//SYSIN     DD *               GENERATED STATEMENT`.
+
+`JESMSGLG` lines have the form ` h.mm.ss JOB nnnn  message`.
+
+| Message | Log | Meaning |
+|---|---|---|
+| `IEF403I jobname - STARTED - TIME=hh.mm.ss` | JESMSGLG | Job start |
+| `IEF404I jobname - ENDED - TIME=hh.mm.ss` | JESMSGLG | Job end |
+| `IEF450I jobname stepname - ABEND Sxxx Uxxxx - TIME=hh.mm.ss` | JESMSGLG | Abnormal end |
+| `IEF451I jobname stepname - ENDED BY CC nnnn - TIME=hh.mm.ss` | JESMSGLG | Job ended by `JOB COND` (no `IEF404I`) |
+| `IEF453I jobname - JOB FAILED - JCL ERROR - TIME=hh.mm.ss` | JESMSGLG | The job ended because of a JCL error |
+| `IEA703I 806- 4 jobname stepname MODULE ACCESSED name` | both | Program not found (`S806`) |
+| `IEF236I ALLOC. FOR jobname stepname` | JESYSMSG | Step allocation (not written when allocation fails) |
+| `IEF142I jobname stepname - STEP WAS EXECUTED - COND CODE nnnn` | JESYSMSG | Normal step end |
+| `IEF472I jobname stepname - COMPLETION CODE - SYSTEM=xxx USER=nnnn` | JESYSMSG | Abnormal end |
+| `IEF202I jobname stepname - STEP WAS NOT RUN BECAUSE OF CONDITION CODES` | JESYSMSG | Step bypassed by a `COND` test |
+| `IEF202I jobname stepname - STEP WAS NOT RUN BECAUSE OF COND=ONLY` | JESYSMSG | `ONLY` step without an earlier abnormal end |
+| `IEF272I jobname stepname - STEP WAS NOT EXECUTED.` | JESYSMSG | Step not run (after `IEF202I`, or after an abnormal end) |
+| `IEF285I   dsname disposition` | JESYSMSG | `KEPT`, `DELETED`, `CATALOGED`, `UNCATALOGED`, `PASSED`; deleting an existing dataset gives `UNCATALOGED` then `DELETED` |
+| `IEF212I jobname stepname ddname - DATA SET NOT FOUND` | JESYSMSG | `OLD`/`SHR` dataset missing |
+| `IEF253I jobname stepname ddname - DUPLICATE NAME ON DIRECT ACCESS VOLUME` | JESYSMSG | `NEW` dataset exists |
+
+Steps after a true `JOB COND` test are not listed in `JESYSMSG`. With `DISP=(NEW,PASS,DELETE)`
+the dataset is passed even when the step ends abnormally, as on MVS 3.8j.
 
 Temporary datasets are shown with MVS-style names: `SYSyyddd.Thhmmss.RA000.jobname.name`.
 Other JCL errors are reported as `JCL ERROR - text`; they are not modeled on MVS `IEFC`
@@ -351,11 +374,12 @@ standardized language. Tests come from three sources:
 
 1. **Golden tests** written from the IBM JCL reference: parsing and continuation rules,
    symbolic substitution, procedure overrides, and a complete `COND` truth table.
-2. **Differential tests** against MVS 3.8j (TK5 on Hercules, for example in a container): the
-   same job is submitted to both, and the expanded JCL, step condition codes, dataset
-   dispositions, and dataset contents are compared. Jobs use utilities (`IEFBR14`, `IEBGENER`)
-   so that they do not depend on the COBOL compilers. MVS 3.8j implements the whole target
-   language, so this covers it fully.
+2. **Differential tests** against MVS 3.8j (TK5 on Hercules): the jobs in `tools/mvs/cases`
+   were run on TK5, and their normalized transcripts (job log messages, JCL listing, step and
+   disposition messages, SYSOUT datasets) are committed as `*.expected`.
+   `MvsDifferentialTest` runs each job with the JCOBOL runner and compares, so the check runs
+   in every build without TK5. Jobs use utilities (`IEFBR14`, `IEBGENER`) so that they do not
+   depend on the COBOL compilers. See [tools/mvs/README.md](../tools/mvs/README.md).
 3. **Corpus tests**: public JCL collections are parsed and expanded without errors (no
    execution).
 
@@ -367,8 +391,13 @@ standardized language. Tests come from three sources:
 - Exclusive use of `OLD` datasets is not enforced.
 - Abnormal ends of COBOL programs are reported as `U4038`; system completion codes such as
   `S0C7` are not reproduced.
-- Message texts outside the table above are not modeled; `IEF237I`, `IEF373I`, and `IEF374I`
-  (unit allocation and step times) are not written.
+- Message texts outside the table above are not modeled; `IEF237I`, `IEF373I`-`IEF376I`
+  (unit allocation and times), `$HASP` details, and JES `SYSIN`/`SYSOUT` dataset lines are not
+  written.
+- `DISP=(NEW,CATLG)` for a dataset that already exists is a JCL error (`IEF253I`). MVS with
+  several volumes may instead allocate it on another volume and report `NOT CATLGD 2`.
+- `IEBGENER` supports only `SYSIN DD DUMMY`; control statements end with RC 12 and a JCOBOL
+  message instead of the MVS `IEB` messages.
 - A SYSOUT dataset written by a COBOL program through an `FD` holds the records as the
   program wrote them; only utilities write SYSOUT as text lines.
 - Concatenated DD statements are copied into one file before the step; output to a
@@ -380,5 +409,5 @@ standardized language. Tests come from three sources:
 1. Parser, symbolic substitution, procedure expansion, `jcobol job expand`. *(Done.)*
 2. Step execution with JCOBOL programs, `COND`, `DISP`, catalog, temporary datasets, GDG, job
    log, `IEFBR14`, `IEBGENER`. *(Done.)*
-3. Differential test harness against MVS 3.8j.
+3. Differential test harness against MVS 3.8j. *(Done: `tools/mvs`, `MvsDifferentialTest`.)*
 4. `IDCAMS` and `SORT` subsets.

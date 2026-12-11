@@ -27,15 +27,22 @@ import java.util.List;
  *     {@code JESYSMSG}, and SYSOUT datasets
  * @param steps step results in job order; steps skipped by {@code RESTART} are not included
  * @param jclError true when the job failed with a JCL error during execution
+ * @param sysout SYSOUT spool files in the order they were allocated
  */
 public record JobResult(
-        String jobName, String jobId, Path directory, List<StepResult> steps, boolean jclError) {
+        String jobName,
+        String jobId,
+        Path directory,
+        List<StepResult> steps,
+        boolean jclError,
+        List<Path> sysout) {
 
     /** Process exit code for a JCL error or an abnormal end. */
     public static final int FAILURE_EXIT_CODE = 255;
 
     public JobResult {
         steps = List.copyOf(steps);
+        sysout = List.copyOf(sysout);
     }
 
     /** The highest return code of the steps that were executed. */
