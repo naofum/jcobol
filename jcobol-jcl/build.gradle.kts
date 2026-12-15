@@ -26,7 +26,7 @@ tasks.register<JavaExec>("recordMvs") {
     group = "verification"
     description = "Records MVS 3.8j transcripts of tools/mvs/cases. Needs a running TK5: -Ptk5Dir=DIR"
     classpath = sourceSets["test"].runtimeClasspath
-    mainClass.set("com.github.naofum.jcobol.jcl.mvs.MvsRecorder")
+    mainClass.set("io.github.naofum.jcobol.jcl.mvs.MvsRecorder")
     args(
         providers.gradleProperty("tk5Dir").orElse("").get(),
         rootProject.file("tools/mvs/cases").path)

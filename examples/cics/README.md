@@ -6,7 +6,7 @@ For the full profile, see the [EXEC CICS guide](../../docs/cics.md).
 - Browser UI: `http://localhost:8080/`
 - CICS endpoint: `POST /cics/demo`
 - COBOL program: `CICSDEMO` (`src/main/cobol/CICSDEMO.cob`)
-- Compiled with the `com.github.naofum.jcobol` Gradle plugin
+- Compiled with the `io.github.naofum.jcobol` Gradle plugin
 - Embedded Jetty 12 (Jakarta EE 11 / Servlet 6.1)
 
 ## Run

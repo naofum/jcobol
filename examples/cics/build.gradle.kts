@@ -14,25 +14,25 @@
  * limitations under the License.
  */
 
-import com.github.naofum.jcobol.gradle.JcobolExtension
+import io.github.naofum.jcobol.gradle.JcobolExtension
 
 plugins {
     java
     application
     checkstyle
-    id("com.github.naofum.jcobol")
+    id("io.github.naofum.jcobol")
 }
 
 dependencies {
-    implementation("com.github.naofum:jcobol-cics-servlet:0.1.0-SNAPSHOT")
-    implementation("com.github.naofum:jcobol-runtime:0.1.0-SNAPSHOT")
+    implementation("io.github.naofum:jcobol-cics-servlet:0.1.0-SNAPSHOT")
+    implementation("io.github.naofum:jcobol-runtime:0.1.0-SNAPSHOT")
     implementation("org.eclipse.jetty:jetty-server:12.1.15")
     implementation("org.eclipse.jetty.ee11:jetty-ee11-servlet:12.1.15")
     implementation("jakarta.servlet:jakarta.servlet-api:6.1.0")
 }
 
 application {
-    mainClass.set("com.github.naofum.jcobol.examples.cics.DemoServer")
+    mainClass.set("io.github.naofum.jcobol.examples.cics.DemoServer")
 }
 
 distributions {

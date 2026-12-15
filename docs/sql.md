@@ -1,6 +1,6 @@
 # EXEC SQL Guide
 
-JCOBOL supports embedded SQL in COBOL through JDBC. The compiler parses `EXEC SQL ... END-EXEC` blocks and generates calls to `com.github.naofum.jcobol.runtime.SqlRuntime`.
+JCOBOL supports embedded SQL in COBOL through JDBC. The compiler parses `EXEC SQL ... END-EXEC` blocks and generates calls to `io.github.naofum.jcobol.runtime.SqlRuntime`.
 
 This guide covers the supported SQL profile and the runtime configuration. The implementation is a practical subset, not a complete DB2 or Oracle SQL precompiler.
 

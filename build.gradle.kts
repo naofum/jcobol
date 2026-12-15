@@ -20,7 +20,7 @@ plugins {
 }
 
 allprojects {
-    group = "com.github.naofum"
+    group = "io.github.naofum"
     version = "0.1.0-SNAPSHOT"
 
     repositories {

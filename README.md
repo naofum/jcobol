@@ -218,10 +218,10 @@ Main features:
 ```kotlin
 plugins {
     java
-    id("com.github.naofum.jcobol")
+    id("io.github.naofum.jcobol")
 }
 
-configure<com.github.naofum.jcobol.gradle.JcobolExtension> {
+configure<io.github.naofum.jcobol.gradle.JcobolExtension> {
     programId.set("HELLO")
     args.add("arg1")
 }

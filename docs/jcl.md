@@ -30,11 +30,11 @@ The runner is a new module in this repository.
 
 ```text
 jcobol-jcl/          JCL engine
-  com.github.naofum.jcobol.jcl           card reader, statements, symbolic substitution,
+  io.github.naofum.jcobol.jcl           card reader, statements, symbolic substitution,
                                          procedure expansion, overrides
-  com.github.naofum.jcobol.jcl.exec      step execution, COND, DISP, datasets, GDG, job log,
+  io.github.naofum.jcobol.jcl.exec      step execution, COND, DISP, datasets, GDG, job log,
                                          COBOL program launcher
-  com.github.naofum.jcobol.jcl.utility   IEFBR14, IEBGENER (later: IDCAMS and SORT subsets)
+  io.github.naofum.jcobol.jcl.utility   IEFBR14, IEBGENER (later: IDCAMS and SORT subsets)
 jcobol-cli/          `jcobol job run` and `jcobol job expand` subcommands
 tools/mvs/           differential tests against MVS 3.8j (TK5 on Hercules), planned
 ```

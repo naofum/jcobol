@@ -310,7 +310,7 @@ foreach ($program in $programs) {
         $previousPreference = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         try {
-            & java -cp $classpath com.github.naofum.jcobol.cli.Main compile `
+            & java -cp $classpath io.github.naofum.jcobol.cli.Main compile `
                 -d $CompileDir $source 2>&1 | Out-Null
         } finally {
             $ErrorActionPreference = $previousPreference
@@ -339,7 +339,7 @@ foreach ($program in $programs) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = (Get-Command java).Source
     $argsLine = '-cp "' + $classpath
-    $argsLine = $argsLine + '" com.github.naofum.jcobol.cli.Main run -d "' + $runClasses + '" "' + $source + '"'
+    $argsLine = $argsLine + '" io.github.naofum.jcobol.cli.Main run -d "' + $runClasses + '" "' + $source + '"'
     $psi.Arguments = $argsLine
     $psi.WorkingDirectory = $dir
     $psi.UseShellExecute = $false

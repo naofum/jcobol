@@ -77,7 +77,7 @@ The plugin lives in `jcobol-gradle-plugin`. It is not yet published to the Gradl
 ```kotlin
 plugins {
     java
-    id("com.github.naofum.jcobol")
+    id("io.github.naofum.jcobol")
 }
 ```
 
@@ -94,7 +94,7 @@ plugins {
 ### Global DSL
 
 ```kotlin
-import com.github.naofum.jcobol.gradle.JcobolExtension
+import io.github.naofum.jcobol.gradle.JcobolExtension
 
 configure<JcobolExtension> {
     programId.set("HELLO")

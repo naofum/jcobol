@@ -31,8 +31,8 @@ dependencies {
 gradlePlugin {
     plugins {
         create("jcobol") {
-            id = "com.github.naofum.jcobol"
-            implementationClass = "com.github.naofum.jcobol.gradle.JcobolPlugin"
+            id = "io.github.naofum.jcobol"
+            implementationClass = "io.github.naofum.jcobol.gradle.JcobolPlugin"
         }
     }
 }

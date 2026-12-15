@@ -19,7 +19,7 @@ plugins {
 }
 
 application {
-    mainClass.set("com.github.naofum.jcobol.cli.Main")
+    mainClass.set("io.github.naofum.jcobol.cli.Main")
     applicationName = "jcobol"
 }
 
