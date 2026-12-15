@@ -6,6 +6,7 @@
 - [Compiler and Gradle tools](compiler-tools.md)
 - [Japanese text and encoding](japanese-encoding.md)
 - [JCL job runner](jcl.md)
+- [Releasing](releasing.md)
 - [Third-party notices](../THIRD-PARTY-NOTICES.md)
 - [CICS browser demo](../examples/cics/README.md)
 - [Contributing](../CONTRIBUTING.md)

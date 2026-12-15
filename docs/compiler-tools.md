@@ -72,7 +72,7 @@ Generated class files include a `SourceDebugExtension` SMAP. IDEs that support J
 
 ## Gradle plugin
 
-The plugin lives in `jcobol-gradle-plugin`. It is not yet published to the Gradle Plugin Portal; use a composite build for now. The [CICS demo](../examples/cics/settings.gradle.kts) is a working example.
+The plugin lives in `jcobol-gradle-plugin`. Until the first release (see [Releasing](releasing.md)), use it from `mavenLocal()` after `gradlew publishToMavenLocal`, or through a composite build. The [CICS demo](../examples/cics/settings.gradle.kts) is a working example.
 
 ```kotlin
 plugins {
@@ -172,9 +172,25 @@ equal keys in the order of its `USING` files. Work files are deleted at the end 
 or at JVM exit when the statement does not reach its end (for example `STOP RUN` in an output
 procedure).
 
+## Version check
+
+Generated classes call internal runtime methods that can change between versions, so a program
+must run with the runtime of the JCOBOL version that compiled it. The compiler records its
+version in each generated class (`__JCOBOL_VERSION`), and the class checks it against
+`CobolVersion.RUNTIME` when it is loaded. A mismatch fails with `CobolVersionException`:
+
+```text
+COBOL program HELLO was compiled by JCOBOL 0.1.0 but the runtime is JCOBOL 0.2.0;
+recompile it, or use the runtime of the same version
+```
+
+Use the same version for the Gradle plugin (or compiler) and the `jcobol-runtime` dependency.
+A new plugin version recompiles every source, because the incremental state records the
+compiler version.
+
 ## Limitations
 
-- The plugin is not published to the Gradle Plugin Portal yet.
+- The plugin is not released to the Gradle Plugin Portal yet.
 - Incremental compilation is at COBOL-source granularity; copybook changes use the dependency data recorded during the previous compilation.
 - The build cache is disabled when listing/XREF outputs are enabled, because those reports contain output paths.
 - The compiler is a COBOL-85 subset; see the main [README](../README.md) for scope.

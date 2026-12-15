@@ -17,11 +17,13 @@
 plugins {
     java
     checkstyle
+    id("com.vanniktech.maven.publish") version "0.37.0" apply false
+    id("com.gradle.plugin-publish") version "2.2.1" apply false
 }
 
 allprojects {
     group = "io.github.naofum"
-    version = "0.1.0-SNAPSHOT"
+    // The version is the "version" property in gradle.properties.
 
     repositories {
         mavenCentral()
@@ -61,5 +63,72 @@ subprojects {
 
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         useJUnitPlatform()
+    }
+}
+
+/** Modules published to Maven Central, with their POM name and description. */
+val publishedModules = mapOf(
+    "jcobol-encoding" to ("JCOBOL Encoding" to "UTF-8 and CP932 data encodings and national characters for JCOBOL"),
+    "jcobol-runtime" to ("JCOBOL Runtime" to "Runtime for COBOL programs compiled by JCOBOL: data, files, SQL, CICS"),
+    "jcobol-compiler" to ("JCOBOL Compiler" to "COBOL-85 subset compiler that generates Java and JVM classes"),
+    "jcobol-cics-servlet" to ("JCOBOL CICS Servlet" to "Jakarta Servlet adapter for JCOBOL EXEC CICS programs"),
+    "jcobol-jcl" to ("JCOBOL JCL" to "Local MVS-compatible JCL job runner with IDCAMS and DFSORT subsets"),
+    "jcobol-gradle-plugin" to ("JCOBOL Gradle Plugin" to "Gradle plugin that compiles COBOL sources with JCOBOL"),
+)
+
+configure(subprojects.filter { it.name in publishedModules }) {
+    apply(plugin = "com.vanniktech.maven.publish")
+    val (title, text) = publishedModules.getValue(name)
+    description = text
+
+    tasks.named<Jar>("jar") {
+        manifest {
+            attributes(
+                "Automatic-Module-Name" to "io.github.naofum.jcobol." +
+                    project.name.removePrefix("jcobol-").replace("-plugin", "").replace('-', '.'),
+                "Implementation-Title" to title,
+                "Implementation-Version" to project.version.toString(),
+            )
+        }
+    }
+
+    extensions.configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
+        publishToMavenCentral()
+        // Central requires signatures; local builds without a key publish unsigned to mavenLocal.
+        if (providers.gradleProperty("signingInMemoryKey").isPresent ||
+            providers.gradleProperty("signing.keyId").isPresent
+        ) {
+            signAllPublications()
+        }
+        coordinates(project.group.toString(), project.name, project.version.toString())
+        pom {
+            name.set(title)
+            description.set(text)
+            inceptionYear.set("2026")
+            url.set("https://github.com/naofum/jcobol")
+            licenses {
+                license {
+                    name.set("The Apache License, Version 2.0")
+                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    distribution.set("repo")
+                }
+            }
+            developers {
+                developer {
+                    id.set("naofum")
+                    name.set("Naofumi Fukue")
+                    url.set("https://github.com/naofum/")
+                }
+            }
+            scm {
+                url.set("https://github.com/naofum/jcobol")
+                connection.set("scm:git:git://github.com/naofum/jcobol.git")
+                developerConnection.set("scm:git:ssh://git@github.com/naofum/jcobol.git")
+            }
+            issueManagement {
+                system.set("GitHub")
+                url.set("https://github.com/naofum/jcobol/issues")
+            }
+        }
     }
 }

@@ -4,7 +4,7 @@
 
 The project is aimed at practical migration of batch and CICS-style workloads, not at complete COBOL or CICS compatibility. It is an early-stage implementation and should not be treated as production-ready.
 
-> JCOBOL is not yet published to Maven Central or the Gradle Plugin Portal. Build it from source, or use a composite build as shown in the examples.
+> JCOBOL is not yet released. Releases go to Maven Central as `io.github.naofum:jcobol-<module>` and to the Gradle Plugin Portal as plugin `io.github.naofum.jcobol`; until then, build from source and use `gradlew publishToMavenLocal` or a composite build as shown in the examples. See [Releasing](docs/releasing.md).
 >
 > This is an independent project and is not affiliated with IBM or Oracle. CICS, DB2, and Oracle are trademarks of their respective owners; COBOL is a standardized language name.
 
@@ -204,7 +204,7 @@ pwsh ./tools/gnucobol/difftest.ps1 -SkipBuild
 
 ## Gradle plugin
 
-The repository contains a Gradle plugin in `jcobol-gradle-plugin`. It is not yet published to the Gradle Plugin Portal; it is consumed through a composite build (see [`examples/cics/settings.gradle.kts`](examples/cics/settings.gradle.kts)).
+The repository contains a Gradle plugin in `jcobol-gradle-plugin`. Until the first release it is used from `mavenLocal()` or through a composite build (see [`examples/cics/settings.gradle.kts`](examples/cics/settings.gradle.kts)). Use the same version for the plugin and the `jcobol-runtime` dependency; programs check it when they are loaded.
 
 Main features:
 

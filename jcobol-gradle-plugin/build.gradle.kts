@@ -29,10 +29,15 @@ dependencies {
 }
 
 gradlePlugin {
+    website.set("https://github.com/naofum/jcobol")
+    vcsUrl.set("https://github.com/naofum/jcobol.git")
     plugins {
         create("jcobol") {
             id = "io.github.naofum.jcobol"
             implementationClass = "io.github.naofum.jcobol.gradle.JcobolPlugin"
+            displayName = "JCOBOL"
+            description = "Compiles COBOL sources to JVM classes with JCOBOL"
+            tags.set(listOf("cobol", "compiler", "mainframe", "migration"))
         }
     }
 }
