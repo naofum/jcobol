@@ -15,16 +15,45 @@
  */
 package com.github.naofum.jcobol.runtime;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.PriorityQueue;
 
 /**
- * In-memory SORT/MERGE for fixed-length sequential files.
+ * SORT and MERGE for fixed-length records.
+ *
+ * <p>Records are kept in memory up to a limit (system property {@code jcobol.sort.memory}, such
+ * as {@code 256M}; default 64 MiB or a quarter of the maximum heap, whichever is smaller).
+ * Beyond it, sorted runs are written to work files in {@code jcobol.sort.work} (default: the
+ * system temporary directory) and merged into one sorted work file, so any number of records
+ * can be sorted. The sort is stable: records with equal keys keep the order in which they were
+ * released, which also gives MERGE its order for equal keys (the order of the USING files).
  */
 public final class CobolSort {
+
+    /** System property with the memory for records in a sort. */
+    public static final String MEMORY_PROPERTY = "jcobol.sort.memory";
+
+    /** System property with the directory for sort work files. */
+    public static final String WORK_PROPERTY = "jcobol.sort.work";
+
+    private static final long DEFAULT_MEMORY = 64L * 1024 * 1024;
+    private static final int RECORD_OVERHEAD = 32;
+    private static final int FAN_IN = 64;
+    private static final int BUFFER = 64 * 1024;
+
 
     public record Key(int offset, int length, boolean ascending, CobolField field) {
 
@@ -46,10 +75,11 @@ public final class CobolSort {
             CobolSequentialFile input, CobolSequentialFile output, Key... keys) {
         Objects.requireNonNull(input, "input");
         Objects.requireNonNull(output, "output");
-        validateKeys(input.recordLength(), keys);
-        List<byte[]> records = readAll(List.of(input));
-        records.sort(comparator(keys));
-        writeAll(output, records);
+        Work work = work(input.recordLength(), keys);
+        load(work, input);
+        sort(work);
+        store(work, output);
+        work.discard();
     }
 
     public static void merge(
@@ -62,51 +92,180 @@ public final class CobolSort {
         for (CobolSequentialFile input : inputs) {
             validateKeys(input.recordLength(), keys);
         }
-        List<byte[]> records = readAll(inputs);
-        records.sort(comparator(keys));
-        writeAll(output, records);
-    }
-
-    private static List<byte[]> readAll(List<CobolSequentialFile> inputs) {
-        List<byte[]> records = new ArrayList<>();
-        for (CobolSequentialFile input : inputs) {
-            input.openInput();
-            try {
-                byte[] record;
-                while ((record = input.read()) != null) {
-                    records.add(record);
-                }
-            } finally {
-                input.close();
-            }
-        }
-        return records;
-    }
-
-    private static void writeAll(CobolSequentialFile output, List<byte[]> records) {
-        output.openOutput();
-        try {
-            for (byte[] record : records) {
-                output.write(record);
-            }
-        } finally {
-            output.close();
-        }
+        Work work = work(inputs.get(0).recordLength(), keys);
+        mergeWork(work, inputs);
+        sort(work);
+        store(work, output);
+        work.discard();
     }
 
     /**
-     * In-memory work area used by SORT INPUT/OUTPUT PROCEDURE with RELEASE / RETURN.
+     * Work area of a SORT or MERGE: records released by an input procedure or loaded from USING
+     * files, returned in order to an output procedure or stored in GIVING files.
      */
     public static final class Work {
 
         private final int recordLength;
         private final Key[] keys;
-        private final List<byte[]> records = new ArrayList<>();
+        private final Comparator<byte[]> order;
+        private final long memory;
+        private List<byte[]> records = new ArrayList<>();
+        private long used;
+        private final List<Path> runs = new ArrayList<>();
+        private Path sorted;
         private int cursor;
+        private InputStream returning;
 
         private Work(int recordLength, Key[] keys) {
             this.recordLength = recordLength;
             this.keys = keys;
+            this.order = comparator(keys);
+            this.memory = memoryLimit();
+        }
+
+        private void add(byte[] record) {
+            records.add(record);
+            used += record.length + RECORD_OVERHEAD;
+            if (used >= memory) {
+                records.sort(order);
+                runs.add(writeRun(records));
+                records = new ArrayList<>();
+                used = 0;
+            }
+        }
+
+        private void sort() {
+            records.sort(order);
+            cursor = 0;
+            closeReturning();
+            if (runs.isEmpty()) {
+                return;
+            }
+            if (!records.isEmpty()) {
+                runs.add(writeRun(records));
+            }
+            records = new ArrayList<>();
+            used = 0;
+            List<Path> current = new ArrayList<>(runs);
+            runs.clear();
+            while (current.size() > FAN_IN) {
+                List<Path> next = new ArrayList<>();
+                for (int start = 0; start < current.size(); start += FAN_IN) {
+                    List<Path> group = current.subList(start, Math.min(current.size(), start + FAN_IN));
+                    next.add(mergeRuns(group));
+                }
+                current = next;
+            }
+            sorted = mergeRuns(current);
+        }
+
+        private byte[] next() {
+            if (sorted == null) {
+                return cursor < records.size() ? records.get(cursor++) : null;
+            }
+            try {
+                if (returning == null) {
+                    returning = new BufferedInputStream(Files.newInputStream(sorted), BUFFER);
+                }
+                byte[] record = returning.readNBytes(recordLength);
+                return record.length == recordLength ? record : null;
+            } catch (IOException e) {
+                throw new UncheckedIOException("Cannot read sort work file: " + sorted, e);
+            }
+        }
+
+        /** Every sorted record from the start, for GIVING files. */
+        private void forEach(java.util.function.Consumer<byte[]> action) {
+            if (sorted == null) {
+                records.forEach(action);
+                return;
+            }
+            try (InputStream in = new BufferedInputStream(Files.newInputStream(sorted), BUFFER)) {
+                for (byte[] record = in.readNBytes(recordLength); record.length == recordLength;
+                        record = in.readNBytes(recordLength)) {
+                    action.accept(record);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("Cannot read sort work file: " + sorted, e);
+            }
+        }
+
+        private Path writeRun(List<byte[]> chunk) {
+            Path run = createWorkFile();
+            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(run), BUFFER)) {
+                for (byte[] record : chunk) {
+                    out.write(record);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("Cannot write sort work file: " + run, e);
+            }
+            return run;
+        }
+
+        /** Merges sorted runs into one; equal records come from the earlier run first. */
+        private Path mergeRuns(List<Path> group) {
+            record Head(byte[] record, int index) {
+            }
+            Path merged = createWorkFile();
+            List<InputStream> inputs = new ArrayList<>();
+            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(merged), BUFFER)) {
+                PriorityQueue<Head> heads = new PriorityQueue<>(Math.max(1, group.size()),
+                        Comparator.<Head, byte[]>comparing(Head::record, order).thenComparingInt(Head::index));
+                for (int index = 0; index < group.size(); index++) {
+                    InputStream in = new BufferedInputStream(Files.newInputStream(group.get(index)), BUFFER);
+                    inputs.add(in);
+                    byte[] record = in.readNBytes(recordLength);
+                    if (record.length == recordLength) {
+                        heads.add(new Head(record, index));
+                    }
+                }
+                for (Head head = heads.poll(); head != null; head = heads.poll()) {
+                    out.write(head.record());
+                    byte[] record = inputs.get(head.index()).readNBytes(recordLength);
+                    if (record.length == recordLength) {
+                        heads.add(new Head(record, head.index()));
+                    }
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("Cannot merge sort work files", e);
+            } finally {
+                for (InputStream in : inputs) {
+                    try {
+                        in.close();
+                    } catch (IOException ignored) {
+                        // The work file is deleted next.
+                    }
+                }
+                for (Path run : group) {
+                    deleteQuietly(run);
+                }
+            }
+            return merged;
+        }
+
+        private void closeReturning() {
+            if (returning != null) {
+                try {
+                    returning.close();
+                } catch (IOException ignored) {
+                    // Only a read stream.
+                }
+                returning = null;
+            }
+        }
+
+        /** Deletes the work files. */
+        private void discard() {
+            closeReturning();
+            for (Path run : runs) {
+                deleteQuietly(run);
+            }
+            runs.clear();
+            if (sorted != null) {
+                deleteQuietly(sorted);
+                sorted = null;
+            }
+            records = new ArrayList<>();
         }
     }
 
@@ -118,6 +277,16 @@ public final class CobolSort {
         return new Work(recordLength, Arrays.copyOf(keys, keys.length));
     }
 
+    /**
+     * Ends a SORT or MERGE: deletes its work files. Work files left by a statement that did not
+     * reach its end (for example STOP RUN in an output procedure) are deleted at JVM exit.
+     */
+    public static void end(Work work) {
+        if (work != null) {
+            work.discard();
+        }
+    }
+
     public static void release(Work work, byte[] record) {
         if (work == null) {
             throw new IllegalStateException(
@@ -127,13 +296,12 @@ public final class CobolSort {
         byte[] fixed = new byte[work.recordLength];
         Arrays.fill(fixed, (byte) ' ');
         System.arraycopy(record, 0, fixed, 0, Math.min(record.length, fixed.length));
-        work.records.add(fixed);
+        work.add(fixed);
     }
 
     public static void sort(Work work) {
         Objects.requireNonNull(work, "work");
-        work.records.sort(comparator(work.keys));
-        work.cursor = 0;
+        work.sort();
     }
 
     public static byte[] next(Work work) {
@@ -141,10 +309,7 @@ public final class CobolSort {
             throw new IllegalStateException(
                     "RETURN is only valid during a SORT output procedure");
         }
-        if (work.cursor >= work.records.size()) {
-            return null;
-        }
-        return work.records.get(work.cursor++);
+        return work.next();
     }
 
     public static void load(Work work, CobolSequentialFile input) {
@@ -180,14 +345,57 @@ public final class CobolSort {
             throw new CobolFileException(output.path().toString(), status);
         }
         try {
-            for (byte[] record : work.records) {
-                output.write(record);
-            }
+            work.forEach(output::write);
         } finally {
             output.close();
         }
     }
 
+    /** The memory for records in a sort. */
+    static long memoryLimit() {
+        String value = System.getProperty(MEMORY_PROPERTY, "").strip().toUpperCase(Locale.ROOT);
+        long fallback = Math.min(DEFAULT_MEMORY, Runtime.getRuntime().maxMemory() / 4);
+        if (value.isEmpty()) {
+            return fallback;
+        }
+        long unit = switch (value.charAt(value.length() - 1)) {
+            case 'K' -> 1024L;
+            case 'M' -> 1024L * 1024;
+            case 'G' -> 1024L * 1024 * 1024;
+            default -> 1;
+        };
+        String digits = unit == 1 ? value : value.substring(0, value.length() - 1);
+        try {
+            return Math.max(1, Long.parseLong(digits.strip()) * unit);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static Path createWorkFile() {
+        try {
+            String directory = System.getProperty(WORK_PROPERTY);
+            Path file;
+            if (directory == null || directory.isBlank()) {
+                file = Files.createTempFile("jcobol-sort", ".tmp");
+            } else {
+                Files.createDirectories(Path.of(directory));
+                file = Files.createTempFile(Path.of(directory), "jcobol-sort", ".tmp");
+            }
+            file.toFile().deleteOnExit();
+            return file;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot create sort work file", e);
+        }
+    }
+
+    private static void deleteQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ignored) {
+            // Removed at JVM exit.
+        }
+    }
     private static Comparator<byte[]> comparator(Key[] keys) {
         return (left, right) -> {
             for (Key key : keys) {

@@ -81,4 +81,54 @@ class CobolSortTest {
         assertThat(new String(outputFile.read(), StandardCharsets.US_ASCII)).isEqualTo("04DDD");
         outputFile.close();
     }
+
+    @Test
+    void sortsThroughWorkFilesWhenRecordsExceedTheMemoryLimit() throws Exception {
+        Path work = tempDirectory.resolve("work");
+        String memory = System.getProperty(CobolSort.MEMORY_PROPERTY);
+        String directory = System.getProperty(CobolSort.WORK_PROPERTY);
+        System.setProperty(CobolSort.MEMORY_PROPERTY, "100");
+        System.setProperty(CobolSort.WORK_PROPERTY, work.toString());
+        try {
+            int count = 1000;
+            CobolSort.Work sort = CobolSort.work(10, new CobolSort.Key(0, 2, false));
+            List<String> expected = new java.util.ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                String record = String.format("%02d%08d", (index * 7) % 13, index);
+                CobolSort.release(sort, record.getBytes(StandardCharsets.US_ASCII));
+                expected.add(record);
+            }
+            try (var files = java.nio.file.Files.list(work)) {
+                assertThat(files.count()).isGreaterThan(64);
+            }
+            expected.sort(java.util.Comparator.comparing((String record) -> record.substring(0, 2)).reversed());
+            CobolSort.sort(sort);
+
+            List<String> returned = new java.util.ArrayList<>();
+            for (byte[] record = CobolSort.next(sort); record != null; record = CobolSort.next(sort)) {
+                returned.add(new String(record, StandardCharsets.US_ASCII));
+            }
+            assertThat(returned).containsExactlyElementsOf(expected);
+
+            Path output = tempDirectory.resolve("sorted.dat");
+            CobolSequentialFile giving = new CobolSequentialFile(output.toString(), 10);
+            CobolSort.store(sort, giving);
+            assertThat(java.nio.file.Files.size(output)).isEqualTo(10L * count);
+            CobolSort.end(sort);
+            try (var files = java.nio.file.Files.list(work)) {
+                assertThat(files).isEmpty();
+            }
+        } finally {
+            restore(CobolSort.MEMORY_PROPERTY, memory);
+            restore(CobolSort.WORK_PROPERTY, directory);
+        }
+    }
+
+    private static void restore(String key, String value) {
+        if (value == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, value);
+        }
+    }
 }

@@ -156,6 +156,22 @@ unit and are released by `close()`. Outside a run unit they are JVM-wide, as for
 requests and JCL steps use run units automatically. Registered programs and handlers
 (`CobolRuntime.register`) and the batch `EXEC SQL` connection stay JVM-wide.
 
+### SORT and MERGE work files
+
+The COBOL `SORT` and `MERGE` statements keep records in memory up to a limit and then write
+sorted runs to work files, which are merged into one sorted work file before `RETURN` or
+`GIVING`. Two system properties control this, for example in `JAVA_OPTS`:
+
+| Property | Default |
+|---|---|
+| `jcobol.sort.memory` | 64 MiB or a quarter of the maximum heap, whichever is smaller (`K`, `M`, `G` suffixes) |
+| `jcobol.sort.work` | The system temporary directory |
+
+The sort is stable, so records with equal keys keep their release order, and `MERGE` returns
+equal keys in the order of its `USING` files. Work files are deleted at the end of the statement,
+or at JVM exit when the statement does not reach its end (for example `STOP RUN` in an output
+procedure).
+
 ## Limitations
 
 - The plugin is not published to the Gradle Plugin Portal yet.

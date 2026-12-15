@@ -3593,6 +3593,7 @@ public final class JavaEmitter {
                             .append(fileFieldName(giving.name())).append(");\n");
                 }
             }
+            source.append(prefix).append("CobolSort.end(__sortWork);\n");
         } else if (statement instanceof Ast.ReleaseRecord release) {
             Ast.SortFileDefinition sortFile =
                     findSortFileByRecord(program, release.record());
@@ -3650,6 +3651,7 @@ public final class JavaEmitter {
                 emitParagraphRange(
                         source, program, merge.outputProcedure(),
                         merge.outputThru(), indent);
+                source.append(prefix).append("CobolSort.end(__sortWork);\n");
             } else {
                 source.append(prefix).append("__sortWork = CobolSort.work(")
                         .append(sortFile.recordLength())
@@ -3671,6 +3673,7 @@ public final class JavaEmitter {
                     source.append(prefix).append("CobolSort.store(__sortWork, ")
                             .append(fileFieldName(giving.name())).append(");\n");
                 }
+                source.append(prefix).append("CobolSort.end(__sortWork);\n");
             }
         } else if (statement instanceof Ast.Search search) {
             emitSearch(source, program, paragraphName, search, indent);
