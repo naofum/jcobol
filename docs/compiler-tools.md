@@ -134,6 +134,28 @@ configure<JcobolExtension> {
 
 No-change builds are skipped by Gradle's up-to-date checks. With `--build-cache`, generated classes can be restored from the Gradle build cache when reports are not enabled.
 
+## Running programs from Java
+
+`CobolRuntime.load(classPath, "PROGRAM")` loads a compiled program; `run()` runs it and
+`returnCode()` gives its `RETURN-CODE`. To run programs on several threads at the same time,
+run each one in a `CobolRunUnit`:
+
+```java
+try (CobolRunUnit unit = CobolRunUnit.begin()) {
+    CobolRuntime.setFileName("INFILE", "data/in.dat");   // ASSIGN TO INFILE (or UT-S-INFILE)
+    CobolRuntime.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+    try (CobolProgram program = CobolRuntime.load(classPath, "PROGRAM")) {
+        program.run();
+    }
+}
+```
+
+Inside a run unit, file name mappings, `DISP=MOD` append settings, `DISPLAY`/`ACCEPT` streams,
+programs cached by `CALL`, switches, and `EXTERNAL` storage belong to the current thread's run
+unit and are released by `close()`. Outside a run unit they are JVM-wide, as for the CLI. CICS
+requests and JCL steps use run units automatically. Registered programs and handlers
+(`CobolRuntime.register`) and the batch `EXEC SQL` connection stay JVM-wide.
+
 ## Limitations
 
 - The plugin is not published to the Gradle Plugin Portal yet.

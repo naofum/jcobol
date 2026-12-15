@@ -216,7 +216,13 @@ resolved to the DD name `NAME` when that name is mapped and the full name is not
 
 `DISP=MOD` on an existing dataset makes `OPEN OUTPUT` append (`CobolRuntime.setAppendOutput`).
 
-`EXTERNAL` items are reset for each step, as each step is a new run unit.
+Each COBOL step runs in its own `CobolRunUnit` on the thread of its job: file name mappings,
+`DISP=MOD` settings, `DISPLAY`/`ACCEPT` streams, programs cached by `CALL`, switches, and
+`EXTERNAL` items belong to the step and are dropped when it ends. Jobs can therefore run at the
+same time in one JVM, for example from tests or an embedding application that calls
+`JobRunner.run` on several threads. Job identifiers are reserved atomically in
+`<work>/.jobid/`, so concurrent jobs with the same work directory get different ones.
+Datasets are not locked: concurrent jobs must not write the same dataset.
 
 ### PARM
 
@@ -508,7 +514,9 @@ standardized language. Tests come from three sources:
 - Data is not EBCDIC, and variable records do not use the 4-byte RDW.
 - Dataset allocation never fails for space, volume, or unit reasons; these parameters are
   ignored.
-- Exclusive use of `OLD` datasets is not enforced.
+- Exclusive use of `OLD` datasets is not enforced, also between jobs running at the same time.
+- `EXEC SQL` in batch steps uses the shared JDBC connection of the JVM (`SqlRuntime`); only CICS
+  requests have their own connection.
 - Abnormal ends of COBOL programs are reported as `U4038`; system completion codes such as
   `S0C7` are not reproduced.
 - Message texts outside the table above are not modeled; `IEF237I`, `IEF373I`-`IEF376I`

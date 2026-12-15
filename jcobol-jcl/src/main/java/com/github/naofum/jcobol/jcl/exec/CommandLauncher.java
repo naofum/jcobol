@@ -305,7 +305,7 @@ public final class CommandLauncher implements ProgramLauncher {
             cleanUp(stdout, stderr, input);
             throw new StepAbendException(NOT_STARTED, "Cannot start " + command.get(0) + ": " + e.getMessage(), e);
         }
-        RUNNING.add(process);
+        track(process);
         try {
             Duration limit = timeLimit(name, context);
             boolean finished;
@@ -339,14 +339,20 @@ public final class CommandLauncher implements ProgramLauncher {
 
     /** Processes still running; they are stopped when the JVM exits, for example on Ctrl+C. */
     private static final java.util.Set<Process> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.concurrent.atomic.AtomicBoolean HOOK =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
-    static {
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            for (Process process : RUNNING) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
-            }
-        }, "jcobol-command-cleanup"));
+    /** Registers the shutdown hook when the first process starts, not when the class loads. */
+    private static void track(Process process) {
+        if (HOOK.compareAndSet(false, true)) {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                for (Process running : RUNNING) {
+                    running.descendants().forEach(ProcessHandle::destroyForcibly);
+                    running.destroyForcibly();
+                }
+            }, "jcobol-command-cleanup"));
+        }
+        RUNNING.add(process);
     }
 
     /** The command line as shown in the job log, with arguments that contain blanks quoted. */

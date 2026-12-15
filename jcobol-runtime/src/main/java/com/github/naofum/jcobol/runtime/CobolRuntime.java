@@ -49,20 +49,12 @@ public final class CobolRuntime {
     private static final Map<String, Supplier<CobolProgram>> REGISTRY = new ConcurrentHashMap<>();
     private static final Map<String, CobolCallHandler> HANDLERS = new ConcurrentHashMap<>();
     private static final Map<String, CobolProgram> CALLED_PROGRAMS = new ConcurrentHashMap<>();
-    private static final ThreadLocal<Map<String, CobolProgram>>
-            REQUEST_CALLED_PROGRAMS = new ThreadLocal<>();
     private static final ThreadLocal<ClassLoader> CALL_LOADER = new ThreadLocal<>();
     private static final ThreadLocal<CobolCall> CURRENT_CALL = new ThreadLocal<>();
     private static final ThreadLocal<java.util.Deque<CobolProgram>> PROGRAM_STACK =
             ThreadLocal.withInitial(java.util.ArrayDeque::new);
     private static final ThreadLocal<String[]> COMMAND_LINE =
             ThreadLocal.withInitial(() -> new String[0]);
-    private static final ThreadLocal<PrintStream> REQUEST_OUT =
-            new ThreadLocal<>();
-    private static final ThreadLocal<PrintStream> REQUEST_ERR =
-            new ThreadLocal<>();
-    private static final ThreadLocal<BufferedReader> REQUEST_IN =
-            new ThreadLocal<>();
     private static final Map<String, String> FILE_NAMES = new ConcurrentHashMap<>();
     private static final java.util.Set<String> APPEND_OUTPUT = ConcurrentHashMap.newKeySet();
     private static final ThreadLocal<Boolean> INPUT_BOM_PENDING =
@@ -80,23 +72,24 @@ public final class CobolRuntime {
         REGISTRY.put(programId.toUpperCase(Locale.ROOT), Objects.requireNonNull(supplier, "supplier"));
     }
 
-    /** Starts request-scoped CALL state for concurrent CICS requests. */
+    /**
+     * Starts a run unit for a concurrent CICS request on the current thread; see
+     * {@link CobolRunUnit}.
+     */
     public static void beginRequest() {
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
+        if (CobolRunUnit.current() != null) {
             throw new IllegalStateException(
                     "A COBOL request scope is already active");
         }
-        REQUEST_CALLED_PROGRAMS.set(new ConcurrentHashMap<>());
+        CobolRunUnit.begin();
     }
 
-    /** Closes programs cached during the current request and clears the scope. */
+    /** Ends the run unit of the current request: closes its called programs and clears its state. */
     public static void endRequest() {
-        Map<String, CobolProgram> programs = REQUEST_CALLED_PROGRAMS.get();
-        REQUEST_CALLED_PROGRAMS.remove();
-        closePrograms(programs);
-        REQUEST_OUT.remove();
-        REQUEST_ERR.remove();
-        REQUEST_IN.remove();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.close();
+        }
     }
 
     /** Marks a program as active so contained programs can reach GLOBAL declarations. */
@@ -193,9 +186,9 @@ public final class CobolRuntime {
         if (cached != null) {
             cached.close();
         }
-        Map<String, CobolProgram> request = REQUEST_CALLED_PROGRAMS.get();
-        if (request != null) {
-            CobolProgram scoped = request.remove(name);
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            CobolProgram scoped = unit.calledPrograms.remove(name);
             if (scoped != null) {
                 scoped.close();
             }
@@ -242,12 +235,25 @@ public final class CobolRuntime {
         if (number < 1 || number > SWITCHES.length) {
             return false;
         }
-        return SWITCHES[number - 1];
+        return switches()[number - 1];
     }
 
+    /** Sets a switch for the current run unit, or for the JVM outside a run unit. */
     public static void setSwitch(int number, boolean value) {
         if (number >= 1 && number <= SWITCHES.length) {
-            SWITCHES[number - 1] = value;
+            switches()[number - 1] = value;
+        }
+    }
+
+    private static boolean[] switches() {
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null ? unit.switches : SWITCHES;
+    }
+
+    /** A copy of the JVM-wide switches, the initial switches of a run unit. */
+    static boolean[] globalSwitches() {
+        synchronized (SWITCHES) {
+            return SWITCHES.clone();
         }
     }
 
@@ -372,7 +378,7 @@ public final class CobolRuntime {
      */
     public static String resolveFileName(String name) {
         String key = name.toUpperCase(Locale.ROOT);
-        String value = FILE_NAMES.get(key);
+        String value = fileName(key);
         if (value != null) {
             return value;
         }
@@ -383,7 +389,7 @@ public final class CobolRuntime {
         if (value == null || value.isEmpty()) {
             String ddName = mvsDdName(key);
             if (ddName != null) {
-                value = FILE_NAMES.get(ddName);
+                value = fileName(ddName);
                 if (value == null) {
                     value = System.getenv("DD_" + ddName);
                 }
@@ -404,14 +410,40 @@ public final class CobolRuntime {
     private static final java.util.regex.Pattern MVS_ASSIGNMENT = java.util.regex.Pattern.compile(
             "(?:[A-Z0-9]+-)*?(?:UT|DA|S|AS)-([A-Z@#$][A-Z0-9@#$]{0,7})");
 
-    /** Overrides the path of an unquoted ASSIGN name for the current JVM. */
-    public static void setFileName(String name, String path) {
-        FILE_NAMES.put(name.toUpperCase(Locale.ROOT), path);
+    /** A mapping of the current run unit, then of the JVM. */
+    private static String fileName(String key) {
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            String value = unit.fileNames.get(key);
+            if (value != null) {
+                return value;
+            }
+        }
+        return FILE_NAMES.get(key);
     }
 
+    /**
+     * Overrides the path of an unquoted ASSIGN name for the current run unit, or for the JVM
+     * outside a run unit.
+     */
+    public static void setFileName(String name, String path) {
+        fileNames().put(name.toUpperCase(Locale.ROOT), path);
+    }
+
+    /** Clears the file name and append settings of the current run unit (or of the JVM). */
     public static void clearFileNames() {
-        FILE_NAMES.clear();
-        APPEND_OUTPUT.clear();
+        fileNames().clear();
+        appendOutput().clear();
+    }
+
+    private static Map<String, String> fileNames() {
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null ? unit.fileNames : FILE_NAMES;
+    }
+
+    private static java.util.Set<String> appendOutput() {
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null ? unit.appendOutput : APPEND_OUTPUT;
     }
 
     /**
@@ -419,12 +451,16 @@ public final class CobolRuntime {
      * the file, as for an MVS dataset allocated with {@code DISP=MOD}.
      */
     public static void setAppendOutput(Path path) {
-        APPEND_OUTPUT.add(path.toAbsolutePath().normalize().toString());
+        appendOutput().add(path.toAbsolutePath().normalize().toString());
     }
 
     public static boolean appendsOutput(Path path) {
-        return !APPEND_OUTPUT.isEmpty()
-                && APPEND_OUTPUT.contains(path.toAbsolutePath().normalize().toString());
+        String key = path.toAbsolutePath().normalize().toString();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null && unit.appendOutput.contains(key)) {
+            return true;
+        }
+        return !APPEND_OUTPUT.isEmpty() && APPEND_OUTPUT.contains(key);
     }
 
     /** The Java class name generated for a COBOL program name. */
@@ -480,25 +516,24 @@ public final class CobolRuntime {
         REGISTRY.clear();
         HANDLERS.clear();
         clearCalledPrograms();
-        closePrograms(REQUEST_CALLED_PROGRAMS.get());
-        REQUEST_CALLED_PROGRAMS.remove();
-        REQUEST_OUT.remove();
-        REQUEST_ERR.remove();
-        REQUEST_IN.remove();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.close();
+        }
         CALL_LOADER.remove();
         CURRENT_CALL.remove();
     }
 
     private static Map<String, CobolProgram> calledPrograms() {
-        Map<String, CobolProgram> request = REQUEST_CALLED_PROGRAMS.get();
-        return request != null ? request : CALLED_PROGRAMS;
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null ? unit.calledPrograms : CALLED_PROGRAMS;
     }
 
     private static void clearCalledPrograms() {
-        closePrograms(CALLED_PROGRAMS);
+        closePrograms(calledPrograms());
     }
 
-    private static void closePrograms(Map<String, CobolProgram> programs) {
+    static void closePrograms(Map<String, CobolProgram> programs) {
         if (programs == null) {
             return;
         }
@@ -578,80 +613,94 @@ public final class CobolRuntime {
     }
 
     public static PrintStream out() {
-        PrintStream scoped = REQUEST_OUT.get();
-        return scoped != null ? scoped : out;
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null && unit.out != null ? unit.out : out;
     }
 
+    /** Sets the {@code DISPLAY} output of the current run unit, or of the JVM outside one. */
     public static void setOut(PrintStream stream) {
         Objects.requireNonNull(stream, "stream");
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_OUT.set(stream);
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.out = stream;
         } else {
             out = stream;
         }
     }
 
     public static void resetOut() {
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_OUT.remove();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.out = null;
         } else {
             out = DEFAULT_OUT;
         }
     }
 
     public static PrintStream err() {
-        PrintStream scoped = REQUEST_ERR.get();
-        return scoped != null ? scoped : err;
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null && unit.err != null ? unit.err : err;
     }
 
     public static void setErr(PrintStream stream) {
         Objects.requireNonNull(stream, "stream");
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_ERR.set(stream);
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.err = stream;
         } else {
             err = stream;
         }
     }
 
     public static void resetErr() {
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_ERR.remove();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.err = null;
         } else {
             err = DEFAULT_ERR;
         }
     }
 
+    /** Sets the {@code ACCEPT} input of the current run unit, or of the JVM outside one. */
     public static void setIn(InputStream stream) {
         Objects.requireNonNull(stream, "stream");
         BufferedReader reader = new BufferedReader(new InputStreamReader(
                 stream, StandardCharsets.UTF_8));
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_IN.set(reader);
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.in = reader;
+            unit.inputBomPending = true;
         } else {
             input = reader;
+            INPUT_BOM_PENDING.set(true);
         }
-        INPUT_BOM_PENDING.set(true);
     }
 
     public static void resetIn() {
-        if (REQUEST_CALLED_PROGRAMS.get() != null) {
-            REQUEST_IN.remove();
+        CobolRunUnit unit = CobolRunUnit.current();
+        if (unit != null) {
+            unit.in = null;
+            unit.inputBomPending = true;
         } else {
             input = new BufferedReader(new InputStreamReader(
                     System.in, StandardCharsets.UTF_8));
+            INPUT_BOM_PENDING.set(true);
         }
-        INPUT_BOM_PENDING.set(true);
     }
 
     public static String readLine() {
-        BufferedReader reader = REQUEST_IN.get();
-        if (reader == null) {
-            reader = input;
-        }
+        CobolRunUnit unit = CobolRunUnit.current();
+        BufferedReader reader = unit != null && unit.in != null ? unit.in : input;
+        boolean scoped = unit != null && unit.in != null;
         try {
             String line = reader.readLine();
-            if (line != null && INPUT_BOM_PENDING.get()) {
-                INPUT_BOM_PENDING.set(false);
+            boolean pending = scoped ? unit.inputBomPending : INPUT_BOM_PENDING.get();
+            if (line != null && pending) {
+                if (scoped) {
+                    unit.inputBomPending = false;
+                } else {
+                    INPUT_BOM_PENDING.set(false);
+                }
                 if (line.startsWith("\uFEFF")) {
                     line = line.substring(1);
                 }

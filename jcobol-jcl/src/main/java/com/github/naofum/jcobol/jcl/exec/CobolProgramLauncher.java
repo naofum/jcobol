@@ -16,7 +16,7 @@
 package com.github.naofum.jcobol.jcl.exec;
 
 import com.github.naofum.jcobol.runtime.CobolCall;
-import com.github.naofum.jcobol.runtime.CobolExternalStorage;
+import com.github.naofum.jcobol.runtime.CobolRunUnit;
 import com.github.naofum.jcobol.runtime.CobolProgram;
 import com.github.naofum.jcobol.runtime.CobolRuntime;
 
@@ -69,9 +69,17 @@ public final class CobolProgramLauncher implements ProgramLauncher {
         return false;
     }
 
+    /**
+     * Runs the program in its own {@link CobolRunUnit}, so steps of jobs that run at the same
+     * time on other threads have their own file names, streams, and EXTERNAL storage.
+     */
     private static int run(String name, StepContext context) throws IOException {
-        CobolRuntime.clearFileNames();
-        CobolExternalStorage.reset();
+        try (CobolRunUnit unit = CobolRunUnit.begin()) {
+            return runInUnit(name, context);
+        }
+    }
+
+    private static int runInUnit(String name, StepContext context) throws IOException {
         for (AllocatedDd dd : context.dds().values()) {
             CobolRuntime.setFileName(dd.name(), dd.path().toString());
             if (dd.append()) {
@@ -94,11 +102,8 @@ public final class CobolProgramLauncher implements ProgramLauncher {
                     "COBOL program " + name + " ended abnormally", e);
         } finally {
             display.flush();
-            CobolRuntime.resetOut();
-            CobolRuntime.resetErr();
-            CobolRuntime.resetIn();
-            CobolRuntime.clearFileNames();
             CobolRuntime.setCommandLine();
+            CobolRuntime.setCallClassLoader(null);
             if (target != context.display()) {
                 target.close();
             }

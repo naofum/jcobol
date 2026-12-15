@@ -26,7 +26,14 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -112,5 +119,50 @@ class CobolStepTest {
         assertThat(Files.readAllBytes(datasets.resolve("MY.OUT"))).hasSize(40);
         assertThat(Files.readAllLines(result.directory().resolve("STEP2.SYSUT2")))
                 .containsExactly("AAAA", "BBBB");
+    }
+
+    @Test
+    void runsJobsConcurrentlyInOneJvm() throws Exception {
+        Path source = directory.resolve("JCLTEST.cbl");
+        Files.writeString(source, PROGRAM, StandardCharsets.UTF_8);
+        CompilationResult compiled = new JcobolCompiler().compile(source, directory.resolve("classes"));
+        Path datasets = directory.resolve("datasets");
+        JobRunner runner = new JobRunner(
+                JobRunner.Options.of(datasets, directory.resolve("work"), List.of(compiled.classesDir())),
+                List.of(new CobolProgramLauncher(), new Utilities()));
+        int jobs = 6;
+        ExecutorService executor = Executors.newFixedThreadPool(jobs);
+        try {
+            List<Future<JobResult>> results = new ArrayList<>();
+            for (int number = 0; number < jobs; number++) {
+                int records = number + 1;
+                String jcl = String.join("\n",
+                        "//JOB" + number + "     JOB",
+                        "//STEP1    EXEC PGM=JCLTEST,PARM='JOB " + number + "'",
+                        "//INFILE   DD *",
+                        String.join("\n", java.util.Collections.nCopies(records, "J" + number)),
+                        "/*",
+                        "//OUTFILE  DD DSN=MY.OUT" + number + ",DISP=(NEW,CATLG),DCB=(RECFM=FB,LRECL=20)",
+                        "//SYSOUT   DD SYSOUT=*",
+                        "//SYSIN    DD *",
+                        "CARD" + number,
+                        "/*",
+                        "");
+                results.add(executor.submit(() ->
+                        runner.run(new JclExpander(ProcedureLibrary.none()).expand(jcl, "JOB"))));
+            }
+            Set<String> ids = new HashSet<>();
+            for (int number = 0; number < jobs; number++) {
+                JobResult result = results.get(number).get(2, TimeUnit.MINUTES);
+                ids.add(result.jobId());
+                assertThat(result.steps()).extracting(StepResult::returnCode).containsExactly(4);
+                assertThat(Files.readAllLines(result.directory().resolve("STEP1.SYSOUT"))).containsExactly(
+                        "CARD=CARD" + number, "PARM=JOB " + number, String.format("COUNT=%04d", number + 1));
+                assertThat(Files.size(datasets.resolve("MY.OUT" + number))).isEqualTo(20L * (number + 1));
+            }
+            assertThat(ids).hasSize(jobs);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 }

@@ -58,7 +58,8 @@ public final class JobRunner {
 
     private static final int MAX_PARM = 100;
     private static final int MAX_RETURN_CODE = 0xFFF;
-    private static final Pattern JOB_DIRECTORY = Pattern.compile(".+\\.JOB([0-9]{5})");
+    private static final Pattern JOB_DIRECTORY = Pattern.compile("(?:.+\\.)?JOB([0-9]{5})");
+    private static final int MAX_JOB_NUMBER = 99999;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH.mm.ss", Locale.ROOT);
     private static final Set<String> UNSUPPORTED_DD = Set.of("SUBSYS", "DDNAME");
 
@@ -892,17 +893,35 @@ public final class JobRunner {
             return path;
         }
 
+        /**
+         * The next job identifier, reserved atomically with a marker directory
+         * {@code <work>/.jobid/JOBnnnnn}, so that jobs started at the same time with the same work
+         * directory get different identifiers.
+         */
         private String nextJobId() throws IOException {
             int highest = 0;
-            try (Stream<Path> entries = Files.list(options.work())) {
-                for (Path entry : (Iterable<Path>) entries::iterator) {
-                    Matcher matcher = JOB_DIRECTORY.matcher(entry.getFileName().toString());
-                    if (matcher.matches()) {
-                        highest = Math.max(highest, Integer.parseInt(matcher.group(1)));
+            Path reserved = options.work().resolve(".jobid");
+            Files.createDirectories(reserved);
+            for (Path directory : List.of(options.work(), reserved)) {
+                try (Stream<Path> entries = Files.list(directory)) {
+                    for (Path entry : (Iterable<Path>) entries::iterator) {
+                        Matcher matcher = JOB_DIRECTORY.matcher(entry.getFileName().toString());
+                        if (matcher.matches()) {
+                            highest = Math.max(highest, Integer.parseInt(matcher.group(1)));
+                        }
                     }
                 }
             }
-            return String.format("JOB%05d", highest % 99999 + 1);
+            for (int attempt = 0; attempt < MAX_JOB_NUMBER; attempt++) {
+                String id = String.format("JOB%05d", (highest + attempt) % MAX_JOB_NUMBER + 1);
+                try {
+                    Files.createDirectory(reserved.resolve(id));
+                    return id;
+                } catch (java.nio.file.FileAlreadyExistsException e) {
+                    // Another job took this number; try the next one.
+                }
+            }
+            throw new IOException("No free job identifier in " + options.work());
         }
 
         private String time() {

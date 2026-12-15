@@ -26,62 +26,90 @@ import java.util.function.Supplier;
  *
  * <p>Every generated field handle first asks this registry for its storage. The first program
  * that refers to an external item creates the field; later programs reuse the same handle, so
- * writes are visible on both sides.</p>
+ * writes are visible on both sides. Inside a {@link CobolRunUnit} the storage belongs to the run
+ * unit; otherwise one JVM-wide storage is used.</p>
  */
 public final class CobolExternalStorage {
 
-    private static final Map<String, CobolRecord> RECORDS = new HashMap<>();
-    private static final Map<String, CobolField> FIELDS = new HashMap<>();
-    private static final Map<String, AutoCloseable> FILES = new HashMap<>();
-    private static final Set<String> CLAIMS = new HashSet<>();
+    /** One storage area. */
+    static final class Store {
+        private final Map<String, CobolRecord> records = new HashMap<>();
+        private final Map<String, CobolField> fields = new HashMap<>();
+        private final Map<String, AutoCloseable> files = new HashMap<>();
+        private final Set<String> claims = new HashSet<>();
+
+        synchronized void reset() {
+            fields.clear();
+            records.clear();
+            claims.clear();
+            for (AutoCloseable file : files.values()) {
+                try {
+                    file.close();
+                } catch (Exception ignored) {
+                    // Best effort; the run unit is ending anyway.
+                }
+            }
+            files.clear();
+        }
+    }
+
+    private static final Store GLOBAL = new Store();
 
     private CobolExternalStorage() {
     }
 
+    private static Store store() {
+        CobolRunUnit unit = CobolRunUnit.current();
+        return unit != null ? unit.external : GLOBAL;
+    }
+
     /** Returns the shared record for {@code key}, creating it on first use. */
-    public static synchronized CobolRecord record(String key, int size) {
-        return RECORDS.computeIfAbsent(key, unused -> new CobolRecord(size));
+    public static CobolRecord record(String key, int size) {
+        Store store = store();
+        synchronized (store) {
+            return store.records.computeIfAbsent(key, unused -> new CobolRecord(size));
+        }
     }
 
     /** Returns the shared field for {@code key}, creating it on first use. */
-    public static synchronized CobolField field(
-            String key, Supplier<CobolField> factory) {
-        return FIELDS.computeIfAbsent(key, unused -> factory.get());
+    public static CobolField field(String key, Supplier<CobolField> factory) {
+        Store store = store();
+        synchronized (store) {
+            return store.fields.computeIfAbsent(key, unused -> factory.get());
+        }
     }
 
     /** Returns the shared file for {@code key}, creating it on first use. */
-    public static synchronized <T extends AutoCloseable> T file(
-            String key, Supplier<T> factory) {
-        @SuppressWarnings("unchecked")
-        T file = (T) FILES.computeIfAbsent(key, unused -> factory.get());
-        return file;
+    public static <T extends AutoCloseable> T file(String key, Supplier<T> factory) {
+        Store store = store();
+        synchronized (store) {
+            @SuppressWarnings("unchecked")
+            T file = (T) store.files.computeIfAbsent(key, unused -> factory.get());
+            return file;
+        }
     }
 
     /** True when the key already exists, used to avoid re-applying VALUE clauses. */
-    public static synchronized boolean containsField(String key) {
-        return FIELDS.containsKey(key);
+    public static boolean containsField(String key) {
+        Store store = store();
+        synchronized (store) {
+            return store.fields.containsKey(key);
+        }
     }
 
     /**
      * Claims a shared item's VALUE initialization. Only the first program in the run unit
      * applies the initial value.
      */
-    public static synchronized boolean claim(String key) {
-        return CLAIMS.add(key);
+    public static boolean claim(String key) {
+        Store store = store();
+        synchronized (store) {
+            return store.claims.add(key);
+        }
     }
 
-    /** Drops every shared item. Used by tests that run several run units in one JVM. */
-    public static synchronized void reset() {
-        FIELDS.clear();
-        RECORDS.clear();
-        CLAIMS.clear();
-        for (AutoCloseable file : FILES.values()) {
-            try {
-                file.close();
-            } catch (Exception ignored) {
-                // Best effort; the run unit is ending anyway.
-            }
-        }
-        FILES.clear();
+    /** Drops every shared item of the current run unit (or the JVM-wide storage). */
+    public static void reset() {
+        store().reset();
     }
 }

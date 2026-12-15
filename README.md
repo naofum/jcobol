@@ -254,7 +254,7 @@ tools/mvs/             JCL differential tests recorded on MVS 3.8j (TK5)
 - No multi-row fetch/rowset or exhaustive vendor-specific SQL support.
 - NIST results are not an official certification; excluded tests are documented in [`docs/nist.md`](docs/nist.md).
 - Production concerns such as distributed transactions, clustering, and a full observability stack remain future work.
-- The JCL runner is for local development and testing: MVS-compatible JCL only (no z/OS `IF`, `SET`, `INCLUDE`, `JCLLIB`), no EBCDIC, datasets processed in memory, and one job at a time per dataset root. See [Known differences from MVS](docs/jcl.md#known-differences-from-mvs).
+- The JCL runner is for local development and testing: MVS-compatible JCL only (no z/OS `IF`, `SET`, `INCLUDE`, `JCLLIB`), no EBCDIC, datasets processed in memory, and no dataset locking between jobs that run at the same time. See [Known differences from MVS](docs/jcl.md#known-differences-from-mvs).
 
 ## Contributing
 
