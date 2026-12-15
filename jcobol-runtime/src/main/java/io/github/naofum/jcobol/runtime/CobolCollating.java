@@ -24,7 +24,11 @@ import java.util.Objects;
  * <p>Characters listed in the alphabet receive their zero-based position in the declared
  * sequence. Characters that are not listed keep their native character code. This matches
  * the comparison results expected by the NIST COBOL85 validation suite.</p>
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolCollating {
 
     private static final ThreadLocal<int[]> WEIGHTS = new ThreadLocal<>();

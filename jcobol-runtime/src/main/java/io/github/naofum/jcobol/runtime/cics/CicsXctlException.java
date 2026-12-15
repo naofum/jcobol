@@ -15,7 +15,13 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 /** Thrown by XCTL to finish the caller and transfer to another program. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public final class CicsXctlException extends CicsTransferException {
 
     public CicsXctlException(String transactionId, byte[] commarea) {

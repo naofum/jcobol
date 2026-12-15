@@ -15,7 +15,13 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 /** CICS RESP / RESP2 pair returned by a command. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public record CicsResult(int resp, int resp2) {
 
     public static CicsResult ok() {

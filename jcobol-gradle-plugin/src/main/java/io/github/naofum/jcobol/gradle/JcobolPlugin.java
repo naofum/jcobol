@@ -31,6 +31,17 @@ import java.util.Map;
 /** Gradle plugin for compiling COBOL sources. */
 public final class JcobolPlugin implements Plugin<Project> {
 
+    /** Creates the plugin. */
+    public JcobolPlugin() {
+    }
+
+    /**
+     * Registers the {@code jcobol} extension and the {@code compileCobol} and {@code cobolRun} tasks.
+     * With the Java plugin, also registers {@code compile<Name>Cobol} and {@code cobolRun<Name>} for
+     * every other source set and adds the generated classes to each source set's output.
+     *
+     * @param project the project to configure
+     */
     @Override
     public void apply(Project project) {
         JcobolExtension extension = project.getExtensions().create(

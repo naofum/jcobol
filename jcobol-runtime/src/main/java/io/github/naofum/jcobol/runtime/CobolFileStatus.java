@@ -22,7 +22,11 @@ import java.nio.file.NoSuchFileException;
 
 /**
  * FILE STATUS values used when a COBOL file cannot be opened.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolFileStatus {
 
     /** Successful completion. */

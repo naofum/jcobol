@@ -32,3 +32,10 @@ tasks.processResources {
         expand("version" to version)
     }
 }
+
+tasks.javadoc {
+    // The API is the root package and migrate; the other packages are compiler internals.
+    listOf("ast", "cics", "codegen", "debug", "javac", "lexer", "parser", "semantics", "source", "sql").forEach {
+        exclude("io/github/naofum/jcobol/compiler/$it/**")
+    }
+}

@@ -44,6 +44,10 @@ import java.util.zip.ZipFile;
  */
 public final class CobolProgramLauncher implements ProgramLauncher {
 
+    /** Creates the launcher. */
+    public CobolProgramLauncher() {
+    }
+
     @Override
     public Optional<StepProgram> find(String name, List<Path> libraries) {
         String resource = CobolRuntime.programClassName(name).replace('.', '/') + ".class";

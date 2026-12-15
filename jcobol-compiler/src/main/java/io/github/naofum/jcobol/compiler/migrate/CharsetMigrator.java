@@ -32,6 +32,21 @@ import java.util.Objects;
  */
 public final class CharsetMigrator {
 
+    /** Creates a charset migrator. */
+    public CharsetMigrator() {
+    }
+
+    /**
+     * Converts a file from one charset to another and writes it, under the same file name, to the
+     * output directory. Malformed or unmappable characters are rejected.
+     *
+     * @param source the file to convert
+     * @param outputDirectory the directory receiving the converted file; created if missing
+     * @param from the charset of the source file
+     * @param to the charset of the converted file
+     * @return the path of the converted file
+     * @throws CompilerException if the file cannot be read, decoded, encoded, or written
+     */
     public Path migrate(Path source, Path outputDirectory, Charset from, Charset to) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(outputDirectory, "outputDirectory");

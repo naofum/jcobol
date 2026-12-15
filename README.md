@@ -147,6 +147,8 @@ See [`docs/nist.md`](docs/nist.md) for methodology and reproduction commands. A 
 - [Compiler and Gradle tools](docs/compiler-tools.md)
 - [Japanese text and encoding](docs/japanese-encoding.md)
 - [JCL job runner](docs/jcl.md) and its [MVS 3.8j differential tests](tools/mvs/README.md)
+- [API and compatibility](docs/api.md)
+- [Releasing](docs/releasing.md) and the [change log](CHANGELOG.md)
 - [CICS browser demo](examples/cics/README.md)
 
 ## Build and test

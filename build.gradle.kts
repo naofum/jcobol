@@ -61,6 +61,18 @@ subprojects {
         }
     }
 
+    tasks.withType<Javadoc>().configureEach {
+        val javadocOptions = options as StandardJavadocDocletOptions
+        javadocOptions.encoding = "UTF-8"
+        javadocOptions.addStringOption("Xmaxwarns", "10000")
+        javadocOptions.jFlags("-Duser.language=en", "-Duser.country=US")
+        // Classes annotated @Internal are public only for generated programs; they are not API.
+        exclude { element ->
+            !element.isDirectory && element.name.endsWith(".java") &&
+                element.file.readText().contains("\n@Internal\n")
+        }
+    }
+
     tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         useJUnitPlatform()
     }
@@ -80,6 +92,11 @@ configure(subprojects.filter { it.name in publishedModules }) {
     apply(plugin = "com.vanniktech.maven.publish")
     val (title, text) = publishedModules.getValue(name)
     description = text
+
+    // The published API must stay fully documented: any javadoc warning fails the build.
+    tasks.withType<Javadoc>().configureEach {
+        (options as StandardJavadocDocletOptions).addBooleanOption("Werror", true)
+    }
 
     tasks.named<Jar>("jar") {
         manifest {

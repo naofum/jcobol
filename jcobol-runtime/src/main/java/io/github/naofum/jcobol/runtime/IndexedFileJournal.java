@@ -34,7 +34,11 @@ import java.util.Objects;
  * affected slot. {@code COMMIT} deletes the journal. {@code ROLLBACK}, or recovery after a crash,
  * restores the previous records in reverse order, truncates records appended during the
  * transaction, and rebuilds the indexes.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class IndexedFileJournal {
 
     public enum Operation {

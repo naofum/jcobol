@@ -26,6 +26,12 @@ public final class CharacterWidth {
     private CharacterWidth() {
     }
 
+    /**
+     * Returns the display width of a single code point.
+     *
+     * @param codePoint the Unicode code point
+     * @return {@code 0}, {@code 1}, or {@code 2} columns
+     */
     public static int of(int codePoint) {
         if (codePoint == 0) {
             return 0;
@@ -44,6 +50,12 @@ public final class CharacterWidth {
         return isWide(codePoint) ? 2 : 1;
     }
 
+    /**
+     * Returns the display width of a string as the sum of the widths of its code points.
+     *
+     * @param value the text to measure
+     * @return the number of display columns
+     */
     public static int of(String value) {
         int width = 0;
         for (int i = 0; i < value.length(); ) {

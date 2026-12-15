@@ -36,7 +36,11 @@ import java.util.Objects;
  * separate B+tree whose values are slot numbers. Alternate keys with duplicates store
  * {@code key || slot} so that equal keys keep insertion order. Indexes are rebuilt from the data
  * file when they are missing or their stamp does not match the data file length.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolIndexedFile implements AutoCloseable {
 
     public record AlternateKey(int offset, int length, boolean duplicates) {

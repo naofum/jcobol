@@ -21,9 +21,13 @@ import java.util.concurrent.atomic.LongAdder;
 /** Thread-safe request metrics for a CICS application. */
 public final class CicsMetrics {
 
+    /** Outcome of a completed request. */
     public enum Outcome {
+        /** The transaction completed normally. */
         SUCCESS,
+        /** The transaction ended with an abend. */
         ABEND,
+        /** The request failed without a CICS abend, for example due to an unknown transaction. */
         FAILURE
     }
 
@@ -34,6 +38,10 @@ public final class CicsMetrics {
     private final LongAdder totalMillis = new LongAdder();
     private final AtomicLong active = new AtomicLong();
     private final AtomicLong maxMillis = new AtomicLong();
+
+    /** Creates metrics with all counters at zero. */
+    public CicsMetrics() {
+    }
 
     void begin() {
         active.incrementAndGet();
@@ -51,6 +59,11 @@ public final class CicsMetrics {
         }
     }
 
+    /**
+     * Returns a snapshot of the current counters.
+     *
+     * @return the current metrics
+     */
     public Snapshot snapshot() {
         long requestCount = requests.sum();
         return new Snapshot(
@@ -63,7 +76,17 @@ public final class CicsMetrics {
                 maxMillis.get());
     }
 
-    /** Point-in-time metrics snapshot. */
+    /**
+     * Point-in-time metrics snapshot.
+     *
+     * @param requests number of completed requests
+     * @param succeeded number of requests that completed successfully
+     * @param abended number of requests that ended with an abend
+     * @param failed number of requests that failed without a CICS abend
+     * @param active number of requests currently in progress
+     * @param totalMillis total elapsed time of completed requests, in milliseconds
+     * @param maxMillis longest elapsed time of a completed request, in milliseconds
+     */
     public record Snapshot(
             long requests,
             long succeeded,
@@ -73,6 +96,11 @@ public final class CicsMetrics {
             long totalMillis,
             long maxMillis) {
 
+        /**
+         * Returns the average elapsed time of completed requests.
+         *
+         * @return the average in milliseconds, or 0 when no request has completed
+         */
         public long averageMillis() {
             return requests == 0 ? 0 : totalMillis / requests;
         }

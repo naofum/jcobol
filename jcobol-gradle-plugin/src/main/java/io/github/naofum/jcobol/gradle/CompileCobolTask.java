@@ -59,39 +59,97 @@ import java.util.Set;
 @CacheableTask
 public abstract class CompileCobolTask extends DefaultTask {
 
+    /** Creates the task; Gradle instantiates it and implements the abstract properties. */
+    public CompileCobolTask() {
+    }
+
+    /**
+     * Returns the COBOL source files to compile.
+     *
+     * @return the source files
+     */
     @Incremental
     @InputFiles
     @PathSensitive(PathSensitivity.ABSOLUTE)
     public abstract ConfigurableFileCollection getSources();
 
+    /**
+     * Returns the directories searched for copybooks, in search order.
+     *
+     * @return the copybook directories
+     */
     @Internal
     public abstract ConfigurableFileCollection getCopybookDirs();
 
+    /**
+     * Returns the copybook files tracked for incremental compilation.
+     *
+     * @return the copybook files
+     */
     @Incremental
     @InputFiles
     @PathSensitive(PathSensitivity.ABSOLUTE)
     public abstract ConfigurableFileCollection getCopybookFiles();
 
+    /**
+     * Returns the data encoding: {@code UTF-8} (default) or {@code CP932} (also {@code MS932},
+     * {@code windows-31j}), which selects the legacy profile. Other values fail the build.
+     *
+     * @return the encoding property
+     */
     @Input
     public abstract Property<String> getEncoding();
 
+    /**
+     * Returns whether to use the CP932 legacy data profile.
+     *
+     * @return the legacy property
+     */
     @Input
     public abstract Property<Boolean> getLegacy();
 
+    /**
+     * Returns the output directory. Generated Java and class files go to its {@code generated} and
+     * {@code classes} subdirectories.
+     *
+     * @return the output directory property
+     */
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
+    /**
+     * Returns the optional compiler listing file, combined from all sources.
+     *
+     * @return the listing file property
+     */
     @Optional
     @OutputFile
     public abstract RegularFileProperty getListingFile();
 
+    /**
+     * Returns the optional cross-reference file, combined from all sources.
+     *
+     * @return the cross-reference file property
+     */
     @Optional
     @OutputFile
     public abstract RegularFileProperty getXrefFile();
 
+    /**
+     * Returns the directory holding the incremental compilation state.
+     *
+     * @return the state directory property
+     */
     @LocalState
     public abstract DirectoryProperty getStateDirectory();
 
+    /**
+     * Compiles the changed sources, or all sources when an incremental build is not possible, and
+     * rewrites the listing and cross-reference reports.
+     *
+     * @param inputChanges the changes since the previous execution
+     * @throws IOException if output or state files cannot be read or written
+     */
     @TaskAction
     public void compile(InputChanges inputChanges) throws IOException {
         if (!getStateDirectory().isPresent()) {

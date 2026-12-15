@@ -25,7 +25,7 @@ import java.util.Set;
  * The {@code DISP} parameter: {@code (status,normal,abnormal)}. Omitted subparameters are
  * {@code null}.
  */
-public record Disposition(String status, String normal, String abnormal) {
+record Disposition(String status, String normal, String abnormal) {
 
     private static final Set<String> STATUS = Set.of("NEW", "OLD", "SHR", "MOD");
     private static final Set<String> NORMAL = Set.of("DELETE", "KEEP", "PASS", "CATLG", "UNCATLG");

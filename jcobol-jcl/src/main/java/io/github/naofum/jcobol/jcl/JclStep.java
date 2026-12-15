@@ -35,22 +35,37 @@ public record JclStep(
         JclOperands parameters,
         List<JclDd> dds) {
 
+    /** Validates the components and copies {@code dds}. */
     public JclStep {
         Objects.requireNonNull(parameters, "parameters");
         dds = List.copyOf(dds);
     }
 
-    /** The program name from {@code PGM=}. */
+    /**
+     * The program name from {@code PGM=}.
+     *
+     * @return the program name, or {@code null} when the step has no {@code PGM=}
+     */
     public String program() {
         return parameters.value("PGM").orElse(null);
     }
 
-    /** {@code step.procstep} for a procedure step, otherwise the step name. */
+    /**
+     * {@code step.procstep} for a procedure step, otherwise the step name.
+     *
+     * @return the name shown in messages, empty for an unnamed step
+     */
     public String displayName() {
         String step = name == null ? "" : name;
         return procStepName == null ? step : step + "." + procStepName;
     }
 
+    /**
+     * The DD statement with a ddname.
+     *
+     * @param ddname the ddname
+     * @return the DD statement, or empty when the step has none with that name
+     */
     public Optional<JclDd> dd(String ddname) {
         for (JclDd dd : dds) {
             if (dd.name().equals(ddname)) {

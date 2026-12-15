@@ -19,7 +19,11 @@ import java.util.Objects;
 
 /**
  * Internal control-flow signal used by generated code to implement GO TO.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolGotoException extends RuntimeException {
 
     private final String target;

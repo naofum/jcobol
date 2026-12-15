@@ -24,7 +24,11 @@ import java.util.Objects;
  * Formats and parses common COBOL numeric-edited pictures such as {@code Z(5)},
  * {@code ZZ,ZZ9.99}, {@code $9(5).99}, {@code **9(3)}, {@code +9(5)}, and
  * {@code 9(5)-}.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolEdited {
 
     private CobolEdited() {

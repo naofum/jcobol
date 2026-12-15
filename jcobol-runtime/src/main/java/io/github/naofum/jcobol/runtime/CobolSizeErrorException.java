@@ -17,7 +17,11 @@ package io.github.naofum.jcobol.runtime;
 
 /**
  * Signals a COBOL SIZE ERROR condition during arithmetic evaluation.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolSizeErrorException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;

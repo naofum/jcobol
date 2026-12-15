@@ -42,17 +42,32 @@ public final class JclReader {
         this.procedure = procedure;
     }
 
-    /** A reader for a job stream. */
+    /**
+     * A reader for a job stream.
+     *
+     * @return the reader
+     */
     public static JclReader forJob() {
         return new JclReader(false);
     }
 
-    /** A reader for a cataloged procedure member: in-stream data is not allowed. */
+    /**
+     * A reader for a cataloged procedure member: in-stream data is not allowed.
+     *
+     * @return the reader
+     */
     public static JclReader forProcedure() {
         return new JclReader(true);
     }
 
-    /** Reads statements up to the end of the text or a null statement ({@code //}). */
+    /**
+     * Reads statements up to the end of the text or a null statement ({@code //}).
+     *
+     * @param content the JCL text; a leading byte order mark is ignored
+     * @param source the name of the file or member the text came from
+     * @return the statements, in order
+     * @throws JclException if the text has a JCL error
+     */
     public List<JclStatement> read(String content, String source) {
         String text = content.startsWith("\uFEFF") ? content.substring(1) : content;
         String[] lines = text.split("\\R", -1);
@@ -67,7 +82,13 @@ public final class JclReader {
         return read(cards);
     }
 
-    /** Reads statements from cards. */
+    /**
+     * Reads statements from cards, up to the end or a null statement ({@code //}).
+     *
+     * @param cards the cards, in order
+     * @return the statements, in order
+     * @throws JclException if the cards have a JCL error
+     */
     public List<JclStatement> read(List<JclCard> cards) {
         List<JclStatement> statements = new ArrayList<>();
         boolean stepSeen = false;

@@ -17,7 +17,11 @@ package io.github.naofum.jcobol.runtime;
 
 /**
  * COBOL USAGE categories supported by the PoC.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public enum Usage {
     DISPLAY,
     COMP,

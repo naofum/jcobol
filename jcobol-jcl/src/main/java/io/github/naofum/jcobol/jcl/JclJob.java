@@ -36,6 +36,7 @@ public record JclJob(
         List<String> listing,
         List<String> messages) {
 
+    /** Validates the components and copies the lists. */
     public JclJob {
         Objects.requireNonNull(parameters, "parameters");
         steps = List.copyOf(steps);

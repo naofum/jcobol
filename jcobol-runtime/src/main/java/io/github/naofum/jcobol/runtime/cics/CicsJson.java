@@ -15,6 +15,7 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,7 +28,11 @@ import java.util.Map;
  * <p>Top-level object members whose values are objects or arrays are kept as
  * {@link RawJson} text. Nested values can also be addressed with path
  * expressions such as {@code customer.id} or {@code items[0].sku}.</p>
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CicsJson {
 
     private CicsJson() {

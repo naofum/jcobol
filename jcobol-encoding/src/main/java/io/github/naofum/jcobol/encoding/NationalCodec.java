@@ -22,11 +22,16 @@ public interface NationalCodec {
 
     /**
      * Returns the number of bytes used by the given number of national characters.
+     *
+     * @param charCount the number of national characters, as declared by {@code PIC N}
+     * @return the field length in bytes
      */
     int byteLength(int charCount);
 
     /**
      * Returns whether this codec can represent supplementary Unicode code points.
+     *
+     * @return {@code true} if supplementary code points can be encoded
      */
     default boolean supportsSupplementaryCodePoints() {
         return true;
@@ -34,11 +39,21 @@ public interface NationalCodec {
 
     /**
      * Decodes a fixed-length national field.
+     *
+     * @param data the buffer containing the field
+     * @param offset the offset of the field in {@code data}
+     * @param byteLength the field length in bytes
+     * @return the decoded text
      */
     String decode(byte[] data, int offset, int byteLength);
 
     /**
      * Encodes a national field, padding or truncating to the supplied byte length.
+     *
+     * @param value the text to encode
+     * @param target the buffer receiving the field
+     * @param offset the offset of the field in {@code target}
+     * @param byteLength the field length in bytes
      */
     void encode(String value, byte[] target, int offset, int byteLength);
 }

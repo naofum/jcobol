@@ -65,11 +65,22 @@ public final class SqlRuntime {
 
     /** SQLCODE mapping used for JDBC errors. */
     public enum Dialect {
+        /** The negated JDBC vendor error code is used as SQLCODE. */
         GENERIC,
+        /** Common SQLSTATEs map to DB2 SQLCODEs, such as -803 for a duplicate key. */
         DB2,
+        /** Common SQLSTATEs map to Oracle error codes, such as -1 for a duplicate key. */
         ORACLE,
+        /** H2 Database; vendor error codes are used as for {@link #GENERIC}. */
         H2;
 
+        /**
+         * Returns the dialect with the given name.
+         *
+         * @param name {@code generic}, {@code db2}, {@code oracle} or {@code h2}, case-insensitive
+         * @return the dialect, or {@code null} for {@code null}, blank or {@code auto}
+         * @throws IllegalArgumentException if the name is unknown
+         */
         public static Dialect fromName(String name) {
             if (name == null || name.isBlank()
                     || name.equalsIgnoreCase("auto")) {
@@ -86,6 +97,20 @@ public final class SqlRuntime {
         }
     }
 
+    /**
+     * Outcome of an SQL statement, copied into SQLCA by generated programs.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param sqlCode SQLCODE: 0 for success, 100 for no data, negative for an error
+     * @param sqlState SQLSTATE; {@code null} becomes {@code HY000}
+     * @param message error message; {@code null} becomes an empty string
+     * @param updateCount number of rows affected
+     * @param rows fetched rows, each an array of column values
+     * @param nulls null flags matching {@code rows}
+     * @param generatedKey first generated key of an INSERT, or 0
+     */
+    @Internal
     public record Result(
             int sqlCode,
             String sqlState,
@@ -95,6 +120,16 @@ public final class SqlRuntime {
             List<boolean[]> nulls,
             long generatedKey) {
 
+        /**
+         * Creates a result without a generated key.
+         *
+         * @param sqlCode SQLCODE
+         * @param sqlState SQLSTATE
+         * @param message error message
+         * @param updateCount number of rows affected
+         * @param rows fetched rows
+         * @param nulls null flags matching {@code rows}
+         */
         public Result(
                 int sqlCode,
                 String sqlState,
@@ -105,6 +140,7 @@ public final class SqlRuntime {
             this(sqlCode, sqlState, message, updateCount, rows, nulls, 0);
         }
 
+        /** Creates a result, normalizing {@code null} texts and copying the row lists. */
         public Result {
             sqlState = sqlState == null ? "HY000" : sqlState;
             message = message == null ? "" : message;
@@ -112,14 +148,29 @@ public final class SqlRuntime {
             nulls = List.copyOf(nulls);
         }
 
+        /**
+         * Returns whether a row was fetched.
+         *
+         * @return {@code true} if {@code rows} is not empty
+         */
         public boolean hasRow() {
             return !rows.isEmpty();
         }
 
+        /**
+         * Returns the first fetched row.
+         *
+         * @return the column values of the first row, or an empty array
+         */
         public Object[] firstRow() {
             return rows.isEmpty() ? new Object[0] : rows.get(0);
         }
 
+        /**
+         * Returns the null flags of the first fetched row.
+         *
+         * @return the null flags of the first row, or an empty array
+         */
         public boolean[] firstNulls() {
             return nulls.isEmpty() ? new boolean[0] : nulls.get(0);
         }
@@ -131,6 +182,17 @@ public final class SqlRuntime {
         private PreparedStatement statement;
         private ResultSet resultSet;
 
+        /** Creates a closed cursor. */
+        public Cursor() {
+        }
+
+        /**
+         * Opens the cursor by executing a query, closing any previous result first.
+         *
+         * @param sql the SELECT statement with {@code ?} placeholders
+         * @param parameters values bound to the placeholders
+         * @return the result; SQLCODE 0 on success
+         */
         public Result open(String sql, Object[] parameters) {
             closeResources();
             try {
@@ -143,6 +205,11 @@ public final class SqlRuntime {
             }
         }
 
+        /**
+         * Fetches the next row.
+         *
+         * @return the row, SQLCODE 100 when there are no more rows, or an error when the cursor is not open
+         */
         public Result fetch() {
             if (resultSet == null) {
                 return new Result(-1, "HY000",
@@ -158,7 +225,13 @@ public final class SqlRuntime {
             }
         }
 
-        /** Opens the cursor from a prepared dynamic statement. */
+        /**
+         * Opens the cursor from a prepared dynamic statement.
+         *
+         * @param dynamic the prepared statement
+         * @param parameters values bound to the placeholders
+         * @return the result; an error when the statement is not prepared
+         */
         public Result openDynamic(Dynamic dynamic, Object[] parameters) {
             if (dynamic == null || !dynamic.isPrepared()) {
                 closeResources();
@@ -168,6 +241,11 @@ public final class SqlRuntime {
             return open(dynamic.sql(), parameters);
         }
 
+        /**
+         * Closes the cursor.
+         *
+         * @return a successful result
+         */
         public Result close() {
             closeResources();
             return ok(0);
@@ -198,24 +276,54 @@ public final class SqlRuntime {
 
         private String sql;
 
+        /** Creates an unprepared statement. */
+        public Dynamic() {
+        }
+
+        /**
+         * Prepares the statement text. The text is checked by the database when executed.
+         *
+         * @param sqlText the SQL statement
+         * @return a successful result
+         */
         public Result prepare(String sqlText) {
             sql = sqlText;
             return ok(0);
         }
 
+        /**
+         * Returns whether a statement has been prepared.
+         *
+         * @return {@code true} after {@link #prepare(String)}
+         */
         public boolean isPrepared() {
             return sql != null;
         }
 
+        /**
+         * Returns the prepared statement text.
+         *
+         * @return the SQL text, or {@code null} when not prepared
+         */
         public String sql() {
             return sql;
         }
 
-        /** True when the prepared statement is UPDATE / DELETE without WHERE. */
+        /**
+         * True when the prepared statement is UPDATE / DELETE without WHERE.
+         *
+         * @return {@code true} for an UPDATE or DELETE statement without a WHERE clause
+         */
         public boolean updatesWithoutWhere() {
             return sql != null && SqlRuntime.updatesWithoutWhere(sql);
         }
 
+        /**
+         * Executes the prepared statement.
+         *
+         * @param parameters values bound to the placeholders
+         * @return the first row of a query, the update count of other statements, or an error
+         */
         public Result execute(Object[] parameters) {
             if (sql == null) {
                 return new Result(-1, "HY000",
@@ -244,11 +352,28 @@ public final class SqlRuntime {
         }
     }
 
+    /**
+     * Configures the JDBC connection, closing any open connections.
+     *
+     * @param jdbcUrl JDBC URL
+     * @param userName database user
+     * @param passWord database password
+     */
     public static synchronized void configure(
             String jdbcUrl, String userName, String passWord) {
         configure(jdbcUrl, userName, passWord, null, null);
     }
 
+    /**
+     * Configures the JDBC connection, closing any open connections. A {@code null} or blank value
+     * falls back to the corresponding system property or environment variable.
+     *
+     * @param jdbcUrl JDBC URL
+     * @param userName database user
+     * @param passWord database password
+     * @param driverClass JDBC driver class to load, or {@code null}
+     * @param autoCommitEnabled auto-commit mode of new connections; {@code null} means enabled
+     */
     public static synchronized void configure(
             String jdbcUrl,
             String userName,
@@ -265,13 +390,21 @@ public final class SqlRuntime {
         autoCommit = autoCommitEnabled;
     }
 
-    /** Sets the maximum number of idle request connections kept in the pool. */
+    /**
+     * Sets the maximum number of idle request connections kept in the pool.
+     *
+     * @param maxIdle maximum idle connections; negative values mean 0
+     */
     public static synchronized void configurePool(int maxIdle) {
         poolSize = Math.max(0, maxIdle);
         trimPool();
     }
 
-    /** Starts a request-scoped SQL connection (created lazily on first SQL use). */
+    /**
+     * Starts a request-scoped SQL connection (created lazily on first SQL use).
+     *
+     * @throws IllegalStateException if a request scope is already active on this thread
+     */
     public static void beginRequest() {
         if (REQUEST.get() != null) {
             throw new IllegalStateException(
@@ -283,6 +416,8 @@ public final class SqlRuntime {
     /**
      * Ends the current request scope, committing or rolling back the connection
      * according to the configured auto-commit mode, and closes it.
+     *
+     * @param commit {@code true} to commit, {@code false} to roll back, when auto-commit is off
      */
     public static void endRequest(boolean commit) {
         RequestState state = REQUEST.get();
@@ -313,11 +448,17 @@ public final class SqlRuntime {
         }
     }
 
-    /** Selects SQLCODE mapping; {@code null} or {@code auto} infers from the URL. */
+    /**
+     * Selects SQLCODE mapping; {@code null} or {@code auto} infers from the URL.
+     *
+     * @param name dialect name accepted by {@link Dialect#fromName(String)}
+     * @throws IllegalArgumentException if the name is unknown
+     */
     public static synchronized void configureDialect(String name) {
         dialect = Dialect.fromName(name);
     }
 
+    /** Closes all connections and clears the configuration, dialect and pool size. */
     public static synchronized void reset() {
         closeConnection();
         closeRequestConnection();
@@ -332,6 +473,16 @@ public final class SqlRuntime {
         poolSize = 5;
     }
 
+    /**
+     * Executes an INSERT, UPDATE, DELETE or other non-query statement.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param sql the statement with {@code ?} placeholders
+     * @param parameters values bound to the placeholders
+     * @return the update count and, for INSERT, the generated key; or an error
+     */
+    @Internal
     public static Result update(String sql, Object[] parameters) {
         try {
             boolean generatedKeys = startsWithKeyword(sql, "INSERT");
@@ -346,6 +497,16 @@ public final class SqlRuntime {
         }
     }
 
+    /**
+     * Executes a singleton SELECT and returns its first row.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param sql the SELECT statement with {@code ?} placeholders
+     * @param parameters values bound to the placeholders
+     * @return the first row, SQLCODE 100 when there is no row, or an error
+     */
+    @Internal
     public static Result query(String sql, Object[] parameters) {
         try {
             try (PreparedStatement statement = prepare(sql, parameters, true);
@@ -369,6 +530,14 @@ public final class SqlRuntime {
         }
     }
 
+    /**
+     * Commits the current connection.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return a successful result, or an error
+     */
+    @Internal
     public static Result commit() {
         try {
             connection().commit();
@@ -378,6 +547,15 @@ public final class SqlRuntime {
         }
     }
 
+    /**
+     * Executes a dynamic statement without parameters (EXECUTE IMMEDIATE).
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param sql the SQL statement
+     * @return the result of the statement
+     */
+    @Internal
     public static Result executeImmediate(String sql) {
         Dynamic dynamic = new Dynamic();
         Result prepared = dynamic.prepare(sql);
@@ -453,6 +631,14 @@ public final class SqlRuntime {
                 || !isSqlWordCharacter(sql.charAt(end));
     }
 
+    /**
+     * Rolls back the current connection.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return a successful result, or an error
+     */
+    @Internal
     public static Result rollback() {
         try {
             connection().rollback();
@@ -462,7 +648,16 @@ public final class SqlRuntime {
         }
     }
 
-    /** Returns null when the SQL indicator is negative. */
+    /**
+     * Returns null when the SQL indicator is negative.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param indicator value of the indicator variable
+     * @param value value of the host variable
+     * @return {@code null} when {@code indicator} is negative, otherwise {@code value}
+     */
+    @Internal
     public static Object parameter(long indicator, Object value) {
         return indicator < 0 ? null : value;
     }
@@ -596,7 +791,13 @@ public final class SqlRuntime {
     /**
      * SQLCODE result for a fetched value that cannot be stored in its host variable
      * (SQLSTATE 22021, character not in repertoire).
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param exception the conversion failure, whose message becomes the SQL message
+     * @return an error result: SQLCODE -12704 for Oracle, otherwise -330
      */
+    @Internal
     public static Result conversionError(RuntimeException exception) {
         int sqlCode = effectiveDialect() == Dialect.ORACLE ? -12704 : -330;
         return new Result(

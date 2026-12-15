@@ -36,18 +36,42 @@ public final class CicsSession {
     private byte[] commarea;
     private final Map<String, List<byte[]>> queues = new LinkedHashMap<>();
 
+    /** Creates an empty session. */
+    public CicsSession() {
+    }
+
+    /**
+     * Returns the transaction to run on the next request of this conversation.
+     *
+     * @return the next transaction identifier, or {@code null} when not set
+     */
     public String nextTransactionId() {
         return nextTransactionId;
     }
 
+    /**
+     * Sets the transaction to run on the next request of this conversation.
+     *
+     * @param nextTransactionId the next transaction identifier, or {@code null} to clear it
+     */
     public void setNextTransactionId(String nextTransactionId) {
         this.nextTransactionId = nextTransactionId;
     }
 
+    /**
+     * Returns a copy of the saved COMMAREA.
+     *
+     * @return a copy of the COMMAREA, or {@code null} when not set
+     */
     public byte[] commarea() {
         return commarea == null ? null : commarea.clone();
     }
 
+    /**
+     * Sets the COMMAREA passed to the next transaction. The array is copied.
+     *
+     * @param commarea the COMMAREA bytes, or {@code null} to clear it
+     */
     public void setCommarea(byte[] commarea) {
         this.commarea = commarea == null ? null : commarea.clone();
     }
@@ -64,7 +88,11 @@ public final class CicsSession {
         queues.remove(name);
     }
 
-    /** Serializes this session into a portable binary form. */
+    /**
+     * Serializes this session into a portable binary form.
+     *
+     * @return the encoded session state
+     */
     public byte[] encode() {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -96,7 +124,13 @@ public final class CicsSession {
         }
     }
 
-    /** Restores a session encoded by {@link #encode()}. */
+    /**
+     * Restores a session encoded by {@link #encode()}.
+     *
+     * @param data encoded session state; {@code null} or empty yields a new empty session
+     * @return the decoded session
+     * @throws IllegalArgumentException if the data is malformed or has an unsupported version
+     */
     public static CicsSession decode(byte[] data) {
         if (data == null || data.length == 0) {
             return new CicsSession();
@@ -144,6 +178,11 @@ public final class CicsSession {
         return length;
     }
 
+    /**
+     * Returns whether this session holds no state.
+     *
+     * @return {@code true} if there is no next transaction, no non-empty COMMAREA and no queues
+     */
     public boolean isEmpty() {
         return nextTransactionId == null
                 && (commarea == null || commarea.length == 0)

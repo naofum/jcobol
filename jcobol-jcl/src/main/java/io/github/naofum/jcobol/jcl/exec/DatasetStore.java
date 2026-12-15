@@ -48,27 +48,62 @@ public final class DatasetStore {
 
     private final Path root;
 
+    /**
+     * Creates a store for a root directory.
+     *
+     * @param root the dataset root directory; it need not exist yet
+     */
     public DatasetStore(Path root) {
         this.root = root.toAbsolutePath().normalize();
     }
 
+    /**
+     * The root directory.
+     *
+     * @return the absolute, normalized root directory
+     */
     public Path root() {
         return root;
     }
 
+    /**
+     * The file or directory of a dataset.
+     *
+     * @param name the dataset name
+     * @return the path {@code <root>/name}, whether or not it exists
+     */
     public Path path(String name) {
         return root.resolve(name);
     }
 
+    /**
+     * Whether a dataset exists.
+     *
+     * @param name the dataset name
+     * @return true when the file or directory of the dataset exists
+     */
     public boolean exists(String name) {
         return Files.exists(path(name));
     }
 
+    /**
+     * Whether a GDG base is defined.
+     *
+     * @param name the GDG base name
+     * @return true when the file {@code <root>/name.gdg} exists
+     */
     public boolean isGdgBase(String name) {
         return Files.isRegularFile(root.resolve(name + GDG_SUFFIX));
     }
 
-    /** The generation limit of a GDG base: {@code LIMIT=n} in the base file, default 255. */
+    /**
+     * The generation limit of a GDG base: {@code LIMIT=n} in the base file, default 255.
+     *
+     * @param base the GDG base name
+     * @return the limit, 1-255
+     * @throws io.github.naofum.jcobol.jcl.JclException if the limit is out of range
+     * @throws UncheckedIOException if the base file cannot be read
+     */
     public int limit(String base) {
         try {
             String text = Files.readString(root.resolve(base + GDG_SUFFIX), StandardCharsets.UTF_8);
@@ -86,7 +121,13 @@ public final class DatasetStore {
         }
     }
 
-    /** Absolute generation numbers of a GDG base present on disk, oldest first. */
+    /**
+     * Absolute generation numbers of a GDG base present on disk, oldest first.
+     *
+     * @param base the GDG base name
+     * @return the generation numbers, in ascending order
+     * @throws UncheckedIOException if the root directory cannot be listed
+     */
     public List<Integer> generations(String base) {
         Pattern pattern = Pattern.compile(Pattern.quote(base) + "\\.G([0-9]{4})V00");
         List<Integer> result = new ArrayList<>();
@@ -104,6 +145,14 @@ public final class DatasetStore {
         return result;
     }
 
+    /**
+     * The dataset name of an absolute generation: {@code base.GnnnnV00}.
+     *
+     * @param base the GDG base name
+     * @param generation the absolute generation number, 1-9999
+     * @return the generation dataset name
+     * @throws io.github.naofum.jcobol.jcl.JclException if the generation is out of range
+     */
     public static String generationName(String base, int generation) {
         if (generation < 1 || generation > MAX_GENERATION) {
             throw new JclException("GDG " + base + " generation out of range: " + generation);
@@ -111,7 +160,13 @@ public final class DatasetStore {
         return String.format("%s.G%04dV00", base, generation);
     }
 
-    /** Deletes the oldest generations beyond the limit; returns the names of deleted ones. */
+    /**
+     * Deletes the oldest generations beyond the limit; returns the names of deleted ones.
+     *
+     * @param base the GDG base name
+     * @return the names of the deleted generations, oldest first
+     * @throws IOException if a generation cannot be deleted
+     */
     public List<String> rollOff(String base) throws IOException {
         List<Integer> generations = generations(base);
         int limit = limit(base);
@@ -124,7 +179,13 @@ public final class DatasetStore {
         return deleted;
     }
 
-    /** Deletes a dataset, the index and journal files of a VSAM cluster, and its attributes. */
+    /**
+     * Deletes a dataset, the index and journal files of a VSAM cluster, and its attributes.
+     * A missing dataset is ignored.
+     *
+     * @param name the dataset name
+     * @throws IOException if a file cannot be deleted
+     */
     public void delete(String name) throws IOException {
         deleteRecursively(path(name));
         Files.deleteIfExists(root.resolve(name + ".idx"));
@@ -136,7 +197,15 @@ public final class DatasetStore {
         Files.deleteIfExists(attributesPath(name));
     }
 
-    /** Defines a GDG base: the file {@code NAME.gdg} with {@code LIMIT=n}. */
+    /**
+     * Defines a GDG base: the file {@code NAME.gdg} with {@code LIMIT=n}.
+     *
+     * @param name the GDG base name
+     * @param limit the generation limit, 1-255
+     * @param scratch true for {@code SCRATCH}, false for {@code NOSCRATCH}
+     * @throws IOException if the base file cannot be written
+     * @throws io.github.naofum.jcobol.jcl.JclException if the limit is out of range
+     */
     public void defineGdg(String name, int limit, boolean scratch) throws IOException {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw new JclException("GDG " + name + " has an invalid LIMIT: " + limit);
@@ -146,16 +215,33 @@ public final class DatasetStore {
                 List.of("LIMIT=" + limit, scratch ? "SCRATCH" : "NOSCRATCH"), StandardCharsets.UTF_8);
     }
 
+    /**
+     * Deletes the file of a GDG base, but not its generations. A missing base is ignored.
+     *
+     * @param name the GDG base name
+     * @throws IOException if the base file cannot be deleted
+     */
     public void deleteGdgBase(String name) throws IOException {
         Files.deleteIfExists(root.resolve(name + GDG_SUFFIX));
     }
 
-    /** True for a VSAM cluster defined by IDCAMS. */
+    /**
+     * True for a VSAM cluster defined by IDCAMS.
+     *
+     * @param name the dataset name
+     * @return whether the attributes of the dataset have an organization
+     */
     public boolean isCluster(String name) {
         return attributes(name).map(attributes -> attributes.organization() != null).orElse(false);
     }
 
-    /** Dataset and GDG base names matching a name with {@code *} for one qualifier. */
+    /**
+     * Dataset and GDG base names matching a name with {@code *} for one qualifier.
+     *
+     * @param pattern the dataset name, where a qualifier {@code *} matches any one qualifier
+     * @return the matching names, sorted; empty when the root directory does not exist
+     * @throws IOException if the root directory cannot be listed
+     */
     public List<String> matching(String pattern) throws IOException {
         StringBuilder regex = new StringBuilder();
         for (String part : pattern.split("\\.", -1)) {
@@ -189,6 +275,9 @@ public final class DatasetStore {
     /**
      * The record attributes of a dataset, kept in {@code <root>/.attributes/NAME} as MVS keeps
      * them in the dataset label.
+     *
+     * @param name the dataset name
+     * @return the attributes, or empty when none are recorded or they cannot be read
      */
     public Optional<Attributes> attributes(String name) {
         Path path = attributesPath(name);
@@ -210,6 +299,13 @@ public final class DatasetStore {
         }
     }
 
+    /**
+     * Records the attributes of a dataset in {@code <root>/.attributes/NAME}.
+     *
+     * @param name the dataset name
+     * @param attributes the attributes
+     * @throws IOException if the attributes file cannot be written
+     */
     public void setAttributes(String name, Attributes attributes) throws IOException {
         Path path = attributesPath(name);
         Files.createDirectories(path.getParent());
@@ -235,24 +331,51 @@ public final class DatasetStore {
     /**
      * Attributes of a dataset: {@code RECFM} (or {@code null}) and {@code LRECL} (or 0); for a
      * VSAM cluster, its organization ({@code KSDS} or {@code ESDS}) and key position.
+     *
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @param organization {@code KSDS} or {@code ESDS} for a VSAM cluster, otherwise {@code null}
+     * @param keyOffset the 0-based offset of the key of a KSDS, otherwise 0
+     * @param keyLength the length of the key of a KSDS, otherwise 0
      */
     public record Attributes(
             String recordFormat, int recordLength, String organization, int keyOffset, int keyLength) {
 
+        /**
+         * Attributes of a dataset that is not a VSAM cluster.
+         *
+         * @param recordFormat {@code RECFM}, or {@code null}
+         * @param recordLength {@code LRECL}, or 0
+         */
         public Attributes(String recordFormat, int recordLength) {
             this(recordFormat, recordLength, null, 0, 0);
         }
 
+        /**
+         * Whether no attribute is set.
+         *
+         * @return true without a record format, a record length, and an organization
+         */
         public boolean isEmpty() {
             return recordFormat == null && recordLength <= 0 && organization == null;
         }
 
+        /**
+         * Whether the dataset is a key-sequenced cluster.
+         *
+         * @return true for {@code KSDS}
+         */
         public boolean keySequenced() {
             return "KSDS".equals(organization);
         }
     }
 
-    /** Deletes a file or a directory tree; a missing path is ignored. */
+    /**
+     * Deletes a file or a directory tree; a missing path is ignored.
+     *
+     * @param path the file or directory
+     * @throws IOException if a file cannot be deleted
+     */
     public static void deleteRecursively(Path path) throws IOException {
         if (!Files.exists(path)) {
             return;

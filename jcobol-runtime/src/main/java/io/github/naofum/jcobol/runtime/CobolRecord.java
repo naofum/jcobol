@@ -31,7 +31,11 @@ import java.util.function.IntSupplier;
 
 /**
  * A COBOL working-storage area backed by one byte array.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolRecord {
 
     private final byte[] storage;

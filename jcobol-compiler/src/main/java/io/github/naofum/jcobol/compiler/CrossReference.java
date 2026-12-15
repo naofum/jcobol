@@ -30,11 +30,25 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Data-item, paragraph, file, and CALL cross-reference. */
+/**
+ * Data-item, paragraph, file, and CALL cross-reference.
+ *
+ * @param programId the PROGRAM-ID
+ * @param entries the entries, sorted by kind and then by name
+ */
 public record CrossReference(
         String programId,
         List<Entry> entries) {
 
+    /**
+     * One defined or referenced name.
+     *
+     * @param kind the kind: {@code DATA}, {@code PARAGRAPH}, {@code FILE}, or {@code PROGRAM}
+     * @param name the name
+     * @param sourceFile the file containing the definition; empty when {@code null} or unknown
+     * @param definitionLine the definition line, or {@code 0} if unknown
+     * @param references the references to the name
+     */
     public record Entry(
             String kind,
             String name,
@@ -42,12 +56,22 @@ public record CrossReference(
             int definitionLine,
             List<Reference> references) {
 
+        /** Creates an entry, replacing a {@code null} file with an empty string and copying the references. */
         public Entry {
             sourceFile = sourceFile == null ? "" : sourceFile;
             references = List.copyOf(references);
         }
     }
 
+    /**
+     * One reference to a name.
+     *
+     * @param sourceFile the file containing the reference, or empty if unknown
+     * @param line the source line, or {@code 0} if unknown
+     * @param paragraph the paragraph containing the reference
+     * @param usage how the name is used, such as {@code READ}, {@code WRITE}, {@code UPDATE},
+     *     {@code CALL}, {@code REF}, or a file operation like {@code OPEN}
+     */
     public record Reference(
             String sourceFile,
             int line,
@@ -65,10 +89,17 @@ public record CrossReference(
             "SQLWARNA", "EIBRESP", "EIBRESP2", "EIBCALEN", "EIBTRNID",
             "EIBUSER", "EIBTASKN");
 
+    /** Creates a cross-reference with an immutable copy of the entries. */
     public CrossReference {
         entries = List.copyOf(entries);
     }
 
+    /**
+     * Builds the cross-reference for an analyzed program.
+     *
+     * @param program the analyzed program
+     * @return the cross-reference
+     */
     public static CrossReference build(Ast.Program program) {
         Map<String, EntryBuilder> data = new LinkedHashMap<>();
         Map<String, EntryBuilder> paragraphs = new LinkedHashMap<>();
@@ -128,6 +159,11 @@ public record CrossReference(
         return new CrossReference(program.programId(), result);
     }
 
+    /**
+     * Returns this cross-reference as plain text.
+     *
+     * @return the text report
+     */
     public String toText() {
         StringBuilder text = new StringBuilder();
         text.append("CROSS REFERENCE\n");
@@ -160,6 +196,11 @@ public record CrossReference(
         return text.toString();
     }
 
+    /**
+     * Returns this cross-reference as a standalone HTML document.
+     *
+     * @return the HTML report
+     */
     public String toHtml() {
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n")
@@ -199,6 +240,12 @@ public record CrossReference(
         return html.toString();
     }
 
+    /**
+     * Writes this cross-reference as UTF-8 text, creating parent directories as needed.
+     *
+     * @param path the output file
+     * @throws IOException if the file cannot be written
+     */
     public void write(Path path) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) {

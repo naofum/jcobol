@@ -28,7 +28,7 @@ import java.util.Set;
  * is removed. {@code &&NAME} (a temporary dataset name) is left unchanged. Symbols inside
  * apostrophes are substituted too, as on MVS. A name without a value is left as written.
  */
-public final class JclSymbols {
+final class JclSymbols {
 
     /** The substituted text and the symbolic names that had a value. */
     public record Result(String text, Set<String> used) {

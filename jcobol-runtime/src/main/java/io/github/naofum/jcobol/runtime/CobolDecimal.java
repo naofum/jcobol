@@ -23,7 +23,11 @@ import java.math.RoundingMode;
  *
  * <p>The production runtime will use a fixed-point type with COBOL truncation and SIZE ERROR
  * semantics. For now all arithmetic goes through {@link BigDecimal} with explicit truncation.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolDecimal {
 
     private CobolDecimal() {

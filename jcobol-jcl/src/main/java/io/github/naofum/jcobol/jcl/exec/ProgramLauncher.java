@@ -29,7 +29,9 @@ public interface ProgramLauncher {
     /**
      * The program {@code name}, or empty when this launcher does not provide it.
      *
+     * @param name the program name from {@code EXEC PGM=}
      * @param libraries program libraries of the step, in search order
+     * @return the program, or empty
      */
     Optional<StepProgram> find(String name, List<Path> libraries);
 }

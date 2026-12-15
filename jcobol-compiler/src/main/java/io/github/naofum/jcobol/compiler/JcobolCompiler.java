@@ -52,7 +52,19 @@ public final class JcobolCompiler {
     public static final String VERSION = io.github.naofum.jcobol.runtime.CobolVersion.read(
             JcobolCompiler.class, "jcobol-version.properties");
 
-    /** Returns the generated Java class name for a PROGRAM-ID. */
+    /** Creates a compiler. */
+    public JcobolCompiler() {
+    }
+
+    /**
+     * Returns the generated Java class name for a PROGRAM-ID.
+     *
+     * <p>The name is upper-cased, characters other than {@code A-Z}, {@code 0-9}, and {@code _}
+     * become {@code _}, and a leading digit is prefixed with {@code P_}.
+     *
+     * @param programId the PROGRAM-ID
+     * @return the Java class name
+     */
     public static String generatedClassName(String programId) {
         String className = programId.toUpperCase(Locale.ROOT)
                 .replaceAll("[^A-Z0-9_]", "_");
@@ -65,15 +77,46 @@ public final class JcobolCompiler {
         return className;
     }
 
+    /**
+     * Compiles a COBOL source file with the modern UTF-8 encoding profile and no copybook paths.
+     *
+     * @param source the COBOL source file
+     * @param outputDirectory the output directory; generated Java goes to {@code generated} and
+     *     class files to {@code classes} below it
+     * @return the compilation result
+     * @throws CompilerException if the source cannot be read, parsed, analyzed, or compiled
+     */
     public CompilationResult compile(Path source, Path outputDirectory) {
         return compile(source, outputDirectory, EncodingContext.modernUtf8());
     }
 
+    /**
+     * Compiles a COBOL source file with no copybook paths.
+     *
+     * @param source the COBOL source file
+     * @param outputDirectory the output directory; generated Java goes to {@code generated} and
+     *     class files to {@code classes} below it
+     * @param encodingContext the encoding profile of the generated programs
+     * @return the compilation result
+     * @throws CompilerException if the source cannot be read, parsed, analyzed, or compiled
+     */
     public CompilationResult compile(
             Path source, Path outputDirectory, EncodingContext encodingContext) {
         return compile(source, outputDirectory, encodingContext, List.of());
     }
 
+    /**
+     * Compiles a COBOL source file, which may contain several programs, to Java sources and class
+     * files. The result describes the first program in the file.
+     *
+     * @param source the COBOL source file
+     * @param outputDirectory the output directory; generated Java goes to {@code generated} and
+     *     class files to {@code classes} below it
+     * @param encodingContext the encoding profile of the generated programs
+     * @param copybookPaths the directories searched for {@code COPY} members
+     * @return the compilation result
+     * @throws CompilerException if the source cannot be read, parsed, analyzed, or compiled
+     */
     public CompilationResult compile(
             Path source,
             Path outputDirectory,

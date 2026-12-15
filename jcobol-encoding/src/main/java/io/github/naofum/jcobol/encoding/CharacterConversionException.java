@@ -26,10 +26,21 @@ public class CharacterConversionException extends IllegalArgumentException {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Creates an exception with the given detail message.
+     *
+     * @param message the detail message
+     */
     public CharacterConversionException(String message) {
         super(message);
     }
 
+    /**
+     * Creates an exception with the given detail message and cause.
+     *
+     * @param message the detail message
+     * @param cause the underlying charset coding failure
+     */
     public CharacterConversionException(String message, Throwable cause) {
         super(message, cause);
     }

@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
  * @param temporary true for {@code &&NAME} and {@code &NAME}
  * @param backwardReference true for {@code *.step.ddname}
  */
-public record DatasetName(
+record DatasetName(
         String name, String member, Integer generation, boolean temporary, boolean backwardReference) {
 
     private static final String QUALIFIER = "[A-Z@#$][A-Z0-9@#$-]{0,7}";

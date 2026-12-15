@@ -26,8 +26,10 @@ import java.util.Objects;
  */
 public record JclCard(String source, int line, String text) {
 
+    /** The maximum number of columns of a card. */
     public static final int WIDTH = 80;
 
+    /** Validates the components and truncates {@code text} to {@link #WIDTH} columns. */
     public JclCard {
         Objects.requireNonNull(text, "text");
         if (text.length() > WIDTH) {
@@ -35,13 +37,24 @@ public record JclCard(String source, int line, String text) {
         }
     }
 
-    /** The character in a 1-based column, or a space beyond the end of the text. */
+    /**
+     * The character in a 1-based column, or a space beyond the end of the text.
+     *
+     * @param column the 1-based column
+     * @return the character in the column, or a space
+     */
     public char column(int column) {
         int index = column - 1;
         return index >= 0 && index < text.length() ? text.charAt(index) : ' ';
     }
 
-    /** Columns {@code from} through {@code to} (1-based, inclusive), padded with spaces. */
+    /**
+     * Columns {@code from} through {@code to} (1-based, inclusive), padded with spaces.
+     *
+     * @param from the first 1-based column
+     * @param to the last 1-based column, inclusive
+     * @return the text of the columns, padded with spaces
+     */
     public String columns(int from, int to) {
         StringBuilder result = new StringBuilder(to - from + 1);
         for (int column = from; column <= to; column++) {
@@ -50,7 +63,11 @@ public record JclCard(String source, int line, String text) {
         return result.toString();
     }
 
-    /** Columns 1-72 without trailing spaces, as shown in a job listing. */
+    /**
+     * Columns 1-72 without trailing spaces, as shown in a job listing.
+     *
+     * @return the listing text of the card
+     */
     public String listingText() {
         return columns(1, 72).stripTrailing();
     }

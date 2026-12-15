@@ -32,7 +32,12 @@ import java.util.Arrays;
  */
 public final class Cp932FixedNationalCodec implements NationalCodec {
 
+    /** The CP932 ({@code windows-31j}) charset. */
     public static final Charset CP932 = Charset.forName("windows-31j");
+
+    /** Creates a CP932 fixed two-byte national codec. */
+    public Cp932FixedNationalCodec() {
+    }
 
     @Override
     public int byteLength(int charCount) {

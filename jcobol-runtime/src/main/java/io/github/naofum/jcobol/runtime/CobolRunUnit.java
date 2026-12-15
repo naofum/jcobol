@@ -59,7 +59,12 @@ public final class CobolRunUnit implements AutoCloseable {
         this.owner = Thread.currentThread();
     }
 
-    /** Starts a run unit on the current thread. Run units do not nest. */
+    /**
+     * Starts a run unit on the current thread. Run units do not nest.
+     *
+     * @return the new run unit, to be closed when the work ends
+     * @throws IllegalStateException if a run unit is already active on this thread
+     */
     public static CobolRunUnit begin() {
         if (CURRENT.get() != null) {
             throw new IllegalStateException("A COBOL run unit is already active on this thread");
@@ -69,7 +74,11 @@ public final class CobolRunUnit implements AutoCloseable {
         return unit;
     }
 
-    /** The run unit of the current thread, or {@code null}. */
+    /**
+     * The run unit of the current thread, or {@code null}.
+     *
+     * @return the active run unit, or {@code null} when none is active
+     */
     public static CobolRunUnit current() {
         return CURRENT.get();
     }

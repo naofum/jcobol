@@ -24,6 +24,10 @@ public final class InMemoryCicsSessionStore implements CicsSessionStore {
     private final ConcurrentMap<String, CicsSession> sessions =
             new ConcurrentHashMap<>();
 
+    /** Creates an empty store. */
+    public InMemoryCicsSessionStore() {
+    }
+
     @Override
     public CicsSession get(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
@@ -39,6 +43,7 @@ public final class InMemoryCicsSessionStore implements CicsSessionStore {
         }
     }
 
+    /** Removes all stored sessions. */
     public void clear() {
         sessions.clear();
     }

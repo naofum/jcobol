@@ -40,12 +40,17 @@ public record JobResult(
     /** Process exit code for a JCL error or an abnormal end. */
     public static final int FAILURE_EXIT_CODE = 255;
 
+    /** Copies the lists. */
     public JobResult {
         steps = List.copyOf(steps);
         sysout = List.copyOf(sysout);
     }
 
-    /** The highest return code of the steps that were executed. */
+    /**
+     * The highest return code of the steps that were executed.
+     *
+     * @return the highest return code, or 0 when no step was executed
+     */
     public int maxReturnCode() {
         int result = 0;
         for (StepResult step : steps) {
@@ -56,7 +61,11 @@ public record JobResult(
         return result;
     }
 
-    /** The completion code of the first abnormal end, or {@code null}. */
+    /**
+     * The completion code of the first abnormal end, or {@code null}.
+     *
+     * @return the completion code, such as {@code S806}, or {@code null}
+     */
     public String abendCode() {
         for (StepResult step : steps) {
             if (step.abendCode() != null) {
@@ -66,7 +75,11 @@ public record JobResult(
         return null;
     }
 
-    /** The highest return code capped at 254, or 255 for a JCL error or an abnormal end. */
+    /**
+     * The highest return code capped at 254, or 255 for a JCL error or an abnormal end.
+     *
+     * @return the process exit code
+     */
     public int exitCode() {
         if (jclError || abendCode() != null) {
             return FAILURE_EXIT_CODE;

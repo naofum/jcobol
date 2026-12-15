@@ -44,6 +44,17 @@ public final class StepContext {
     private final DatasetStore datasets;
     private final LocalDateTime time;
 
+    /**
+     * Creates a context without a dataset store, with the current time as the step start.
+     *
+     * @param jobName the job name
+     * @param stepName the step name as shown in messages, or {@code null}
+     * @param parm the {@code PARM} text, or {@code null}
+     * @param dds the DD statements by ddname, in the order of the step
+     * @param libraries the program libraries searched for the step
+     * @param dataCharset charset of record data
+     * @param display output for COBOL {@code DISPLAY} when the step has no {@code SYSOUT} DD
+     */
     public StepContext(
             String jobName,
             String stepName,
@@ -55,6 +66,19 @@ public final class StepContext {
         this(jobName, stepName, parm, dds, libraries, dataCharset, display, null, LocalDateTime.now());
     }
 
+    /**
+     * Creates a context.
+     *
+     * @param jobName the job name
+     * @param stepName the step name as shown in messages, or {@code null}
+     * @param parm the {@code PARM} text, or {@code null}
+     * @param dds the DD statements by ddname, in the order of the step
+     * @param libraries the program libraries searched for the step
+     * @param dataCharset charset of record data
+     * @param display output for COBOL {@code DISPLAY} when the step has no {@code SYSOUT} DD
+     * @param datasets the dataset store, or {@code null}
+     * @param time the time the step started
+     */
     public StepContext(
             String jobName,
             String stepName,
@@ -76,7 +100,11 @@ public final class StepContext {
         this.time = Objects.requireNonNull(time, "time");
     }
 
-    /** The dataset store, for utilities that use dataset names; {@code null} when not available. */
+    /**
+     * The dataset store, for utilities that use dataset names; {@code null} when not available.
+     *
+     * @return the dataset store, or {@code null}
+     */
     public DatasetStore datasets() {
         return datasets;
     }
@@ -84,24 +112,38 @@ public final class StepContext {
     /**
      * Reports the release of a dataset that the program allocated dynamically by name, as MVS
      * writes {@code IEF285I dsname KEPT} to the job log.
+     *
+     * @param datasetName the dataset name
      */
     public void dynamicallyAllocated(String datasetName) {
         systemMessage(String.format("IEF285I   %-44s %s", datasetName, "KEPT"));
     }
 
-    /** Writes a message to the job log ({@code JESYSMSG}). */
+    /**
+     * Writes a message to the job log ({@code JESYSMSG}).
+     *
+     * @param message the message line
+     */
     public void systemMessage(String message) {
         if (systemLog != null) {
             systemLog.accept(message);
         }
     }
 
-    /** Sets the receiver of job log messages written while the step runs. */
+    /**
+     * Sets the receiver of job log messages written while the step runs.
+     *
+     * @param log the receiver, or {@code null} to discard messages
+     */
     public void setSystemLog(Consumer<String> log) {
         this.systemLog = log;
     }
 
-    /** The job identifier, such as {@code JOB00001}, or an empty string. */
+    /**
+     * The job identifier, such as {@code JOB00001}, or an empty string.
+     *
+     * @return the job identifier
+     */
     public String jobId() {
         return jobId;
     }
@@ -113,6 +155,8 @@ public final class StepContext {
     /**
      * A directory for files that live until the end of the job, such as converted in-stream data;
      * {@code null} when the runner does not provide one.
+     *
+     * @return the work directory, or {@code null}
      */
     public Path workDirectory() {
         return workDirectory;
@@ -122,7 +166,11 @@ public final class StepContext {
         this.workDirectory = workDirectory;
     }
 
-    /** The step time limit from {@code EXEC TIME=}, or empty for no limit. */
+    /**
+     * The step time limit from {@code EXEC TIME=}, or empty for no limit.
+     *
+     * @return the time limit, or empty
+     */
     public Optional<Duration> timeLimit() {
         return Optional.ofNullable(timeLimit);
     }
@@ -134,6 +182,9 @@ public final class StepContext {
     /**
      * A new SYSOUT spool file of the step for an output without a DD statement, such as
      * {@code STDOUT}; {@code null} when the runner does not provide spool files.
+     *
+     * @param name the name of the output, such as {@code STDOUT}
+     * @return the spool file, or {@code null}
      */
     public Path spool(String name) {
         return spool == null ? null : spool.apply(name);
@@ -149,45 +200,84 @@ public final class StepContext {
     private Duration timeLimit;
     private Function<String, Path> spool;
 
-    /** The time the step started, for utility page headers. */
+    /**
+     * The time the step started, for utility page headers.
+     *
+     * @return the start time
+     */
     public LocalDateTime time() {
         return time;
     }
 
+    /**
+     * The job name.
+     *
+     * @return the job name
+     */
     public String jobName() {
         return jobName;
     }
 
-    /** The step name as shown in messages, {@code step.procstep} for a procedure step. */
+    /**
+     * The step name as shown in messages, {@code step.procstep} for a procedure step.
+     *
+     * @return the step name, empty for an unnamed step
+     */
     public String stepName() {
         return stepName;
     }
 
-    /** The {@code PARM} text without enclosing apostrophes, at most 100 characters. */
+    /**
+     * The {@code PARM} text without enclosing apostrophes, at most 100 characters.
+     *
+     * @return the PARM text, empty when there is none
+     */
     public String parm() {
         return parm;
     }
 
+    /**
+     * The DD statement with a ddname.
+     *
+     * @param name the ddname
+     * @return the DD statement, or empty when the step has none with that name
+     */
     public Optional<AllocatedDd> dd(String name) {
         return Optional.ofNullable(dds.get(name));
     }
 
-    /** DD statements in the order of the step. */
+    /**
+     * DD statements in the order of the step.
+     *
+     * @return an unmodifiable map from ddname to DD statement
+     */
     public Map<String, AllocatedDd> dds() {
         return Collections.unmodifiableMap(dds);
     }
 
-    /** The program libraries searched for the step: STEPLIB or JOBLIB, then program directories. */
+    /**
+     * The program libraries searched for the step: STEPLIB or JOBLIB, then program directories.
+     *
+     * @return the libraries, in search order
+     */
     public List<Path> libraries() {
         return libraries;
     }
 
-    /** Charset of record data in datasets and in-stream data. */
+    /**
+     * Charset of record data in datasets and in-stream data.
+     *
+     * @return the charset
+     */
     public Charset dataCharset() {
         return dataCharset;
     }
 
-    /** Output for COBOL {@code DISPLAY} when the step has no {@code SYSOUT} DD. */
+    /**
+     * Output for COBOL {@code DISPLAY} when the step has no {@code SYSOUT} DD.
+     *
+     * @return the output stream
+     */
     public OutputStream display() {
         return display;
     }
@@ -195,6 +285,10 @@ public final class StepContext {
     /**
      * Records the record format a program used for an output DD, as MVS completes the dataset
      * label at OPEN. The runner keeps it for a new dataset that has no format yet.
+     *
+     * @param ddName the ddname of the output
+     * @param recordFormat the record format, such as {@code FB}
+     * @param recordLength the record length
      */
     public void setRecordAttributes(String ddName, String recordFormat, int recordLength) {
         recordAttributes.put(ddName, new String[] {recordFormat, Integer.toString(recordLength)});

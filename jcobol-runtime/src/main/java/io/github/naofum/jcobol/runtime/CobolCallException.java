@@ -21,10 +21,21 @@ package io.github.naofum.jcobol.runtime;
  */
 public final class CobolCallException extends RuntimeException {
 
+    /**
+     * Creates an exception.
+     *
+     * @param message detail message
+     */
     public CobolCallException(String message) {
         super(message);
     }
 
+    /**
+     * Creates an exception with a cause.
+     *
+     * @param message detail message
+     * @param cause underlying cause
+     */
     public CobolCallException(String message, Throwable cause) {
         super(message, cause);
     }

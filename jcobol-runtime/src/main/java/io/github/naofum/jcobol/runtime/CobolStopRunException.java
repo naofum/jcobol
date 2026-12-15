@@ -20,6 +20,7 @@ package io.github.naofum.jcobol.runtime;
  */
 public final class CobolStopRunException extends RuntimeException {
 
+    /** Creates the STOP RUN signal, without a stack trace. */
     public CobolStopRunException() {
         super("STOP RUN", null, false, false);
     }

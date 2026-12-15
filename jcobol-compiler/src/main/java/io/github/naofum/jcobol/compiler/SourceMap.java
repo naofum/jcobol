@@ -21,12 +21,28 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Maps generated Java lines back to COBOL source locations. */
+/**
+ * Maps generated Java lines back to COBOL source locations.
+ *
+ * @param programId the PROGRAM-ID
+ * @param generatedJava the generated Java source file, or {@code null} if unknown
+ * @param entries the mapping entries
+ */
 public record SourceMap(
         String programId,
         Path generatedJava,
         List<Entry> entries) {
 
+    /**
+     * One mapping from a generated Java position to a COBOL source position.
+     *
+     * @param generatedLine the line in the generated Java source
+     * @param generatedColumn the column in the generated Java source
+     * @param sourceFile the COBOL source or copybook file; empty when {@code null}
+     * @param sourceLine the COBOL source line
+     * @param sourceColumn the COBOL source column
+     * @param paragraph the enclosing paragraph name; empty when {@code null}
+     */
     public record Entry(
             int generatedLine,
             int generatedColumn,
@@ -35,20 +51,33 @@ public record SourceMap(
             int sourceColumn,
             String paragraph) {
 
+        /** Creates an entry, replacing {@code null} file and paragraph names with empty strings. */
         public Entry {
             sourceFile = sourceFile == null ? "" : sourceFile;
             paragraph = paragraph == null ? "" : paragraph;
         }
     }
 
+    /** Creates a source map with an immutable copy of the entries. */
     public SourceMap {
         entries = List.copyOf(entries);
     }
 
+    /**
+     * Returns a source map without entries.
+     *
+     * @param programId the PROGRAM-ID
+     * @return an empty source map
+     */
     public static SourceMap empty(String programId) {
         return new SourceMap(programId, null, List.of());
     }
 
+    /**
+     * Returns this source map as JSON.
+     *
+     * @return the JSON text
+     */
     public String toJson() {
         StringBuilder json = new StringBuilder();
         json.append("{\n");
@@ -77,6 +106,12 @@ public record SourceMap(
         return json.toString();
     }
 
+    /**
+     * Writes this source map as UTF-8 JSON, creating parent directories as needed.
+     *
+     * @param path the output file
+     * @throws IOException if the file cannot be written
+     */
     public void write(Path path) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) {

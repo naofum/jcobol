@@ -38,7 +38,8 @@ run with the runtime of the version that compiled them (see
 
 ## Release
 
-1. Set `version=X.Y.Z` (without `-SNAPSHOT`) in `gradle.properties`, update the change log, and
+1. Set `version=X.Y.Z` (without `-SNAPSHOT`) in `gradle.properties`, rename `[Unreleased]` in
+   [`CHANGELOG.md`](../CHANGELOG.md) to `[X.Y.Z] - YYYY-MM-DD`, and
    commit.
 2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The release workflow checks that
    the tag matches the version, builds and tests, uploads to the Central Portal, publishes the

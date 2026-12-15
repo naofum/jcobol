@@ -31,12 +31,28 @@ public final class StepAbendException extends RuntimeException {
     /** Completion code of a program that was not found. */
     public static final String PROGRAM_NOT_FOUND = "S806";
 
+    /** The completion code. */
     private final String code;
 
+    /**
+     * Creates an abnormal end.
+     *
+     * @param code the completion code, {@code Sxxx} (hexadecimal) or {@code Unnnn} (decimal)
+     * @param message the reason, written to the job log
+     * @throws IllegalArgumentException if the completion code is invalid
+     */
     public StepAbendException(String code, String message) {
         this(code, message, null);
     }
 
+    /**
+     * Creates an abnormal end caused by another exception.
+     *
+     * @param code the completion code, {@code Sxxx} (hexadecimal) or {@code Unnnn} (decimal)
+     * @param message the reason, written to the job log
+     * @param cause the cause, or {@code null}
+     * @throws IllegalArgumentException if the completion code is invalid
+     */
     public StepAbendException(String code, String message, Throwable cause) {
         super(message, cause);
         if (!CODE.matcher(code).matches()) {
@@ -45,7 +61,11 @@ public final class StepAbendException extends RuntimeException {
         this.code = code;
     }
 
-    /** The completion code, such as {@code S806} or {@code U4038}. */
+    /**
+     * The completion code, such as {@code S806} or {@code U4038}.
+     *
+     * @return the completion code
+     */
     public String code() {
         return code;
     }

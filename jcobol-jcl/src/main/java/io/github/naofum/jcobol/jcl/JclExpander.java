@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
  */
 public final class JclExpander {
 
+    /** The maximum number of steps in a job. */
     public static final int MAX_STEPS = 255;
 
     private static final Set<String> EXEC_KEYWORDS = Set.of(
@@ -48,15 +49,34 @@ public final class JclExpander {
 
     private final ProcedureLibrary library;
 
+    /**
+     * Creates an expander.
+     *
+     * @param library the source of cataloged procedures
+     */
     public JclExpander(ProcedureLibrary library) {
         this.library = Objects.requireNonNull(library, "library");
     }
 
-    /** Reads and expands a job stream. */
+    /**
+     * Reads and expands a job stream.
+     *
+     * @param content the JCL text
+     * @param source the name of the file the text came from, used in messages
+     * @return the expanded job
+     * @throws JclException if the job cannot be read or expanded
+     */
     public JclJob expand(String content, String source) {
         return expand(JclReader.forJob().read(content, source));
     }
 
+    /**
+     * Expands the statements of a job stream.
+     *
+     * @param statements the statements, as returned by {@link JclReader#forJob()}
+     * @return the expanded job
+     * @throws JclException if the job cannot be expanded
+     */
     public JclJob expand(List<JclStatement> statements) {
         return new Run(statements).expand();
     }

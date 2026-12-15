@@ -75,6 +75,7 @@ public final class JobRunner {
     public record Options(
             Path datasets, Path work, List<Path> programs, Charset dataCharset, Clock clock) {
 
+        /** Validates the components and copies {@code programs}. */
         public Options {
             Objects.requireNonNull(datasets, "datasets");
             Objects.requireNonNull(work, "work");
@@ -83,6 +84,14 @@ public final class JobRunner {
             Objects.requireNonNull(clock, "clock");
         }
 
+        /**
+         * Settings with UTF-8 record data and the system clock.
+         *
+         * @param datasets the dataset root directory
+         * @param work the directory that receives job output directories
+         * @param programs program directories searched after STEPLIB or JOBLIB
+         * @return the settings
+         */
         public static Options of(Path datasets, Path work, List<Path> programs) {
             return new Options(
                     datasets, work, programs, StandardCharsets.UTF_8, Clock.systemDefaultZone());
@@ -92,6 +101,12 @@ public final class JobRunner {
     private final Options options;
     private final List<ProgramLauncher> launchers;
 
+    /**
+     * Creates a runner.
+     *
+     * @param options the runner settings
+     * @param launchers the program launchers, asked in order for each {@code EXEC PGM=}
+     */
     public JobRunner(Options options, List<ProgramLauncher> launchers) {
         this.options = Objects.requireNonNull(options, "options");
         this.launchers = List.copyOf(launchers);
@@ -101,6 +116,11 @@ public final class JobRunner {
      * Runs a job. A JCL error found before the job starts (an invalid {@code COND} or
      * {@code RESTART}) is thrown; one found while a step is allocated ends the job and is
      * reported in the result.
+     *
+     * @param job the expanded job
+     * @return the outcome of the job
+     * @throws IOException if the job output or a dataset cannot be read or written
+     * @throws io.github.naofum.jcobol.jcl.JclException for a JCL error found before the job starts
      */
     public JobResult run(JclJob job) throws IOException {
         return new Run(job).run();

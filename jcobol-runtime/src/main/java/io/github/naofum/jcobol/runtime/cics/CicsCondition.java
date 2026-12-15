@@ -15,9 +15,15 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 import java.util.Locale;
 
 /** Minimal CICS condition set used by the request/response profile. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public enum CicsCondition {
     NORMAL(0),
     ERROR(1),

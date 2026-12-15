@@ -22,7 +22,11 @@ import java.time.format.DateTimeFormatter;
 
 /**
  * Minimal DISPLAY/ACCEPT support for the PoC.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolTerminal {
 
     public enum AcceptSource {

@@ -19,7 +19,11 @@ import java.util.Locale;
 
 /**
  * The subset of COBOL PICTURE clauses needed by the PoC.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public record Picture(
         Kind kind, int digits, int scale, boolean signed, SignPosition signPosition,
         String editPattern, int scaling, char currencySymbol, boolean decimalComma) {

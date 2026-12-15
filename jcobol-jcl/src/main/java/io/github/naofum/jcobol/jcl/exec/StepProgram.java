@@ -24,6 +24,10 @@ public interface StepProgram {
     /**
      * Runs the step and returns its return code (0-4095). Throws {@link StepAbendException} for an
      * abnormal end; any other exception is an abnormal end with {@code U4038}.
+     *
+     * @param context the PARM text, DD statements, and output of the step
+     * @return the return code
+     * @throws Exception if the step ends abnormally
      */
     int run(StepContext context) throws Exception;
 }

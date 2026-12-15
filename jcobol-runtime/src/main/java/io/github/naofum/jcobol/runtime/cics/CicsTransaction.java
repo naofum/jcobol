@@ -18,6 +18,7 @@ package io.github.naofum.jcobol.runtime.cics;
 import io.github.naofum.jcobol.encoding.CharacterConversionException;
 import io.github.naofum.jcobol.runtime.CobolField;
 import io.github.naofum.jcobol.runtime.CobolProgram;
+import io.github.naofum.jcobol.runtime.Internal;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,11 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /** Request-scoped CICS state shared by generated code and the adapter. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public final class CicsTransaction {
 
     public enum TransferMode {

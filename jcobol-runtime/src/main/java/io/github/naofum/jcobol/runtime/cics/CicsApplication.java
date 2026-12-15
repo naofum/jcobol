@@ -48,11 +48,26 @@ public final class CicsApplication {
         this.commitOnSuccess = commitOnSuccess;
     }
 
-    /** Returns a point-in-time metrics snapshot. */
+    /**
+     * Returns a point-in-time metrics snapshot.
+     *
+     * @return the current request metrics
+     */
     public CicsMetrics.Snapshot metrics() {
         return metrics.snapshot();
     }
 
+    /**
+     * Handles a request by running the selected transaction program.
+     *
+     * <p>The transaction is taken from the {@code X-CICS-Transid} header, then the session's next
+     * transaction, then the default transaction. Errors such as an unknown transaction are returned
+     * as JSON error responses rather than thrown.
+     *
+     * @param request the request to handle
+     * @return the response produced by the transaction
+     * @throws IllegalArgumentException if {@code request} is {@code null}
+     */
     public CicsResponse handle(CicsRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("request must not be null");
@@ -196,10 +211,16 @@ public final class CicsApplication {
         return response;
     }
 
+    /**
+     * Returns a new application builder.
+     *
+     * @return a builder with an in-memory session store
+     */
     public static Builder builder() {
         return new Builder();
     }
 
+    /** Builder for {@link CicsApplication}. */
     public static final class Builder {
         private final Map<String, Supplier<CobolProgram>> programs =
                 new LinkedHashMap<>();
@@ -207,7 +228,17 @@ public final class CicsApplication {
         private CicsSessionStore sessions = new InMemoryCicsSessionStore();
         private boolean commitOnSuccess = true;
 
-        /** Registers a transaction and a LINK / XCTL target program. */
+        /** Creates a builder with no programs and an in-memory session store. */
+        public Builder() {
+        }
+
+        /**
+         * Registers a transaction and a LINK / XCTL target program.
+         *
+         * @param transactionId transaction or program identifier, matched case-insensitively
+         * @param factory creates a new program instance for each invocation
+         * @return this builder
+         */
         public Builder program(
                 String transactionId, Supplier<CobolProgram> factory) {
             programs.put(
@@ -215,11 +246,23 @@ public final class CicsApplication {
             return this;
         }
 
+        /**
+         * Sets the transaction used when neither the request nor the session specifies one.
+         *
+         * @param transactionId default transaction identifier
+         * @return this builder
+         */
         public Builder defaultTransaction(String transactionId) {
             this.defaultTransaction = transactionId;
             return this;
         }
 
+        /**
+         * Sets the session store.
+         *
+         * @param sessions session store; {@code null} selects an in-memory store
+         * @return this builder
+         */
         public Builder sessionStore(CicsSessionStore sessions) {
             this.sessions = sessions;
             return this;
@@ -228,12 +271,20 @@ public final class CicsApplication {
         /**
          * Commits uncommitted SQL changes when a request completes normally.
          * Defaults to true. When false, only explicit SYNCPOINT calls commit.
+         *
+         * @param commitOnSuccess whether to commit on normal completion
+         * @return this builder
          */
         public Builder commitOnSuccess(boolean commitOnSuccess) {
             this.commitOnSuccess = commitOnSuccess;
             return this;
         }
 
+        /**
+         * Builds the application.
+         *
+         * @return a new application with the configured programs and settings
+         */
         public CicsApplication build() {
             return new CicsApplication(
                     programs, defaultTransaction,

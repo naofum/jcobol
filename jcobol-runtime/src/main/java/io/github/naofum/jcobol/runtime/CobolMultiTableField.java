@@ -24,7 +24,11 @@ import java.util.function.IntSupplier;
 
 /**
  * A multi-dimensional COBOL OCCURS table.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolMultiTableField {
 
     private final CobolField base;

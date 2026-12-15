@@ -21,5 +21,10 @@ package io.github.naofum.jcobol.runtime;
 @FunctionalInterface
 public interface CobolCallHandler {
 
+    /**
+     * Handles a CALL to the registered program.
+     *
+     * @param call the invocation; the handler may update its arguments, return code and value
+     */
     void call(CobolCall call);
 }

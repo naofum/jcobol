@@ -32,7 +32,7 @@ import java.util.Set;
  * @param even run the step even after an abnormal end
  * @param only run the step only after an abnormal end
  */
-public record Condition(List<Condition.Test> tests, boolean even, boolean only) {
+record Condition(List<Condition.Test> tests, boolean even, boolean only) {
 
     private static final Set<String> OPERATORS = Set.of("GT", "GE", "EQ", "LT", "LE", "NE");
     private static final int MAX_TESTS = 8;

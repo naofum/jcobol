@@ -17,7 +17,11 @@ package io.github.naofum.jcobol.runtime;
 
 /**
  * Control-flow signal for {@code EXIT PERFORM}. Generated perform loops catch it.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolExitPerformException extends RuntimeException {
 
     public CobolExitPerformException() {

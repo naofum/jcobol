@@ -41,7 +41,11 @@ public record StepResult(
         JCL_ERROR
     }
 
-    /** {@code step.procstep} for a procedure step, otherwise the step name. */
+    /**
+     * {@code step.procstep} for a procedure step, otherwise the step name.
+     *
+     * @return the name shown in messages, empty for an unnamed step
+     */
     public String displayName() {
         String step = stepName == null ? "" : stepName;
         return procStepName == null ? step : step + "." + procStepName;

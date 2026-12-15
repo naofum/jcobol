@@ -36,12 +36,20 @@ public final class Utilities implements ProgramLauncher {
             "ICEMAN", new Sort(),
             "DFSORT", new Sort());
 
+    /** Creates the launcher. */
+    public Utilities() {
+    }
+
     @Override
     public Optional<StepProgram> find(String name, List<Path> libraries) {
         return Optional.ofNullable(PROGRAMS.get(name));
     }
 
-    /** Names of the built-in utilities. */
+    /**
+     * Names of the built-in utilities.
+     *
+     * @return the program names
+     */
     public static java.util.Set<String> names() {
         return PROGRAMS.keySet();
     }

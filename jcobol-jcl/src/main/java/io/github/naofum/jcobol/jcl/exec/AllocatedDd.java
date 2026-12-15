@@ -45,12 +45,17 @@ public record AllocatedDd(
 
     /** What a DD statement refers to. */
     public enum Kind {
+        /** A cataloged, passed, or temporary dataset, or a concatenation of datasets. */
         DATASET,
+        /** In-stream data ({@code DD *} or {@code DD DATA}). */
         IN_STREAM,
+        /** {@code DD DUMMY} or {@code DSN=NULLFILE}: no records on input, output is discarded. */
         DUMMY,
+        /** A SYSOUT spool file. */
         SYSOUT
     }
 
+    /** Validates the components and copies {@code lines}. */
     public AllocatedDd {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(kind, "kind");
@@ -58,6 +63,11 @@ public record AllocatedDd(
         lines = lines == null ? null : List.copyOf(lines);
     }
 
+    /**
+     * Whether the DD statement is {@code DUMMY}.
+     *
+     * @return true for {@link Kind#DUMMY}
+     */
     public boolean dummy() {
         return kind == Kind.DUMMY;
     }

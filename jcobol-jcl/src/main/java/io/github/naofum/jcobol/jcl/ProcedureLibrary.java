@@ -29,10 +29,19 @@ import java.util.Optional;
 @FunctionalInterface
 public interface ProcedureLibrary {
 
-    /** The statements of procedure {@code name}, or empty when it does not exist. */
+    /**
+     * The statements of procedure {@code name}, or empty when it does not exist.
+     *
+     * @param name the procedure (member) name
+     * @return the statements of the procedure, or empty
+     */
     Optional<List<JclStatement>> find(String name);
 
-    /** A library without procedures. */
+    /**
+     * A library without procedures.
+     *
+     * @return a library that finds no procedure
+     */
     static ProcedureLibrary none() {
         return name -> Optional.empty();
     }
@@ -40,6 +49,9 @@ public interface ProcedureLibrary {
     /**
      * Procedure library directories searched in order. Member {@code NAME} is the file
      * {@code NAME} or {@code NAME.jcl}.
+     *
+     * @param directories the directories, in search order
+     * @return a library reading procedures from the directories
      */
     static ProcedureLibrary directories(List<Path> directories) {
         List<Path> copy = List.copyOf(directories);

@@ -31,7 +31,11 @@ import java.util.Objects;
  * Sequential file support for fixed-length and line-sequential organizations.
  *
  * <p>Records are raw bytes; the charset is applied by the COBOL fields that view the record.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolSequentialFile implements AutoCloseable {
 
     private static final byte[] LINE_SEPARATOR =

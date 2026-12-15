@@ -134,7 +134,14 @@ public final class CommandLauncher implements ProgramLauncher {
         return lower.endsWith(".bat") || lower.endsWith(".cmd");
     }
 
-    /** Reads a command registry. Relative paths in it are resolved against its directory. */
+    /**
+     * Reads a command registry. Relative paths in it are resolved against its directory.
+     *
+     * @param file the properties file
+     * @return the launcher for the registered commands
+     * @throws IOException if the file cannot be read
+     * @throws IllegalArgumentException if the registry is invalid
+     */
     public static CommandLauncher load(Path file) throws IOException {
         Properties properties = new Properties();
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
@@ -144,12 +151,23 @@ public final class CommandLauncher implements ProgramLauncher {
         return new CommandLauncher(properties, parent, WINDOWS);
     }
 
-    /** A registry from properties, for tests and embedding. */
+    /**
+     * A registry from properties, for tests and embedding.
+     *
+     * @param properties the registry entries
+     * @param base the directory that relative paths are resolved against
+     * @return the launcher for the registered commands
+     * @throws IllegalArgumentException if the registry is invalid
+     */
     public static CommandLauncher of(Properties properties, Path base) {
         return new CommandLauncher(properties, base.toAbsolutePath(), WINDOWS);
     }
 
-    /** The registered program names, including {@code BPXBATCH} when it is enabled. */
+    /**
+     * The registered program names, including {@code BPXBATCH} when it is enabled.
+     *
+     * @return the program names, sorted
+     */
     public java.util.Set<String> names() {
         java.util.Set<String> names = new TreeSet<>();
         for (String key : properties.stringPropertyNames()) {

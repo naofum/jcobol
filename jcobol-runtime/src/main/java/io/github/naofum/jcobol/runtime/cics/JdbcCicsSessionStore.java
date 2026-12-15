@@ -34,19 +34,41 @@ import java.util.Objects;
  */
 public final class JdbcCicsSessionStore implements CicsSessionStore {
 
+    /** Table name used when none is specified. */
     public static final String DEFAULT_TABLE = "JCOBOL_SESSION";
 
     private final DataSource dataSource;
     private final String table;
 
+    /**
+     * Creates a store using {@link #DEFAULT_TABLE}, creating the table if it does not exist.
+     *
+     * @param dataSource data source providing session database connections
+     */
     public JdbcCicsSessionStore(DataSource dataSource) {
         this(dataSource, DEFAULT_TABLE, true);
     }
 
+    /**
+     * Creates a store using the given table, creating the table if it does not exist.
+     *
+     * @param dataSource data source providing session database connections
+     * @param table table name; {@code null} or blank selects {@link #DEFAULT_TABLE}
+     */
     public JdbcCicsSessionStore(DataSource dataSource, String table) {
         this(dataSource, table, true);
     }
 
+    /**
+     * Creates a store using the given table.
+     *
+     * @param dataSource data source providing session database connections
+     * @param table table name; {@code null} or blank selects {@link #DEFAULT_TABLE}.
+     *     Only letters, digits and underscores are allowed
+     * @param createTable whether to execute {@code CREATE TABLE IF NOT EXISTS} for the table
+     * @throws IllegalArgumentException if the table name is invalid
+     * @throws IllegalStateException if the table cannot be created
+     */
     public JdbcCicsSessionStore(
             DataSource dataSource, String table, boolean createTable) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");

@@ -15,7 +15,13 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 /** Base class for CICS RETURN and XCTL control transfers. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public abstract class CicsTransferException extends RuntimeException {
 
     private final String transactionId;

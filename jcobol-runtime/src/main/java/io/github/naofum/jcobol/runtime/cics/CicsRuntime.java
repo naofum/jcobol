@@ -19,6 +19,7 @@ import io.github.naofum.jcobol.encoding.CharacterConversionException;
 import io.github.naofum.jcobol.runtime.CobolField;
 import io.github.naofum.jcobol.runtime.CobolProgram;
 import io.github.naofum.jcobol.runtime.CobolStopRunException;
+import io.github.naofum.jcobol.runtime.Internal;
 import io.github.naofum.jcobol.runtime.SqlRuntime;
 
 import java.math.BigDecimal;
@@ -27,6 +28,11 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /** Runtime entry points called by generated EXEC CICS statements. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public final class CicsRuntime {
 
     private static final ThreadLocal<CicsTransaction> CURRENT =

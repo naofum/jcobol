@@ -32,17 +32,31 @@ public final class JclOperands {
 
     /**
      * One parameter. {@code key} is {@code null} for a positional parameter.
+     *
+     * @param key the keyword, or {@code null} for a positional parameter
+     * @param value the value as coded
      */
     public record Parameter(String key, String value) {
 
+        /** Validates the components. */
         public Parameter {
             Objects.requireNonNull(value, "value");
         }
 
+        /**
+         * Whether this is a positional parameter.
+         *
+         * @return true when the parameter has no keyword
+         */
         public boolean positional() {
             return key == null;
         }
 
+        /**
+         * The parameter as coded: {@code key=value}, or the value of a positional parameter.
+         *
+         * @return the parameter text
+         */
         public String text() {
             return key == null ? value : key + "=" + value;
         }
@@ -56,10 +70,22 @@ public final class JclOperands {
         this.parameters = List.copyOf(parameters);
     }
 
+    /**
+     * An operand field without parameters.
+     *
+     * @return the empty operands
+     */
     public static JclOperands empty() {
         return EMPTY;
     }
 
+    /**
+     * Parses an operand field. Parameters are separated by commas outside parentheses and
+     * apostrophes; {@code KEY=value} is a keyword parameter, anything else is positional.
+     *
+     * @param text the operand field with continuations joined, or {@code null}
+     * @return the parsed operands
+     */
     public static JclOperands parse(String text) {
         if (text == null || text.isEmpty()) {
             return EMPTY;
@@ -76,15 +102,29 @@ public final class JclOperands {
         return new JclOperands(result);
     }
 
+    /**
+     * All parameters, in order.
+     *
+     * @return the parameters
+     */
     public List<Parameter> parameters() {
         return parameters;
     }
 
+    /**
+     * Whether there are no parameters.
+     *
+     * @return true when the operand field is empty
+     */
     public boolean isEmpty() {
         return parameters.isEmpty();
     }
 
-    /** Positional parameters, in order. */
+    /**
+     * Positional parameters, in order.
+     *
+     * @return the values of the positional parameters
+     */
     public List<String> positional() {
         List<String> result = new ArrayList<>();
         for (Parameter parameter : parameters) {
@@ -95,7 +135,12 @@ public final class JclOperands {
         return result;
     }
 
-    /** The value of the first keyword parameter with this key. */
+    /**
+     * The value of the first keyword parameter with this key.
+     *
+     * @param key the keyword
+     * @return the value as coded, or empty when the keyword is absent
+     */
     public Optional<String> value(String key) {
         for (Parameter parameter : parameters) {
             if (key.equals(parameter.key())) {
@@ -105,11 +150,24 @@ public final class JclOperands {
         return Optional.empty();
     }
 
+    /**
+     * Whether a keyword parameter with this key is present.
+     *
+     * @param key the keyword
+     * @return true when the keyword is coded
+     */
     public boolean contains(String key) {
         return value(key).isPresent();
     }
 
-    /** A copy with the keyword set: the first occurrence is replaced, otherwise it is appended. */
+    /**
+     * A copy with the keyword set: the first occurrence is replaced, otherwise it is appended.
+     * Later occurrences are removed.
+     *
+     * @param key the keyword
+     * @param value the new value
+     * @return the new operands
+     */
     public JclOperands with(String key, String value) {
         List<Parameter> result = new ArrayList<>(parameters.size() + 1);
         boolean replaced = false;
@@ -129,7 +187,12 @@ public final class JclOperands {
         return new JclOperands(result);
     }
 
-    /** A copy without any keyword parameter with this key. */
+    /**
+     * A copy without any keyword parameter with this key.
+     *
+     * @param key the keyword
+     * @return the new operands
+     */
     public JclOperands without(String key) {
         List<Parameter> result = new ArrayList<>(parameters.size());
         for (Parameter parameter : parameters) {
@@ -140,7 +203,11 @@ public final class JclOperands {
         return new JclOperands(result);
     }
 
-    /** A copy without positional parameters. */
+    /**
+     * A copy without positional parameters.
+     *
+     * @return the new operands
+     */
     public JclOperands withoutPositional() {
         List<Parameter> result = new ArrayList<>(parameters.size());
         for (Parameter parameter : parameters) {
@@ -151,7 +218,12 @@ public final class JclOperands {
         return new JclOperands(result);
     }
 
-    /** A copy with these positional parameters first, followed by the existing keywords. */
+    /**
+     * A copy with these positional parameters first, followed by the existing keywords.
+     *
+     * @param values the new positional parameters, replacing the existing ones
+     * @return the new operands
+     */
     public JclOperands withPositional(List<String> values) {
         List<Parameter> result = new ArrayList<>();
         for (String value : values) {
@@ -165,7 +237,11 @@ public final class JclOperands {
         return new JclOperands(result);
     }
 
-    /** The operand field text, with parameters separated by commas. */
+    /**
+     * The operand field text, with parameters separated by commas.
+     *
+     * @return the operand text
+     */
     public String toText() {
         StringBuilder text = new StringBuilder();
         for (Parameter parameter : parameters) {
@@ -185,6 +261,9 @@ public final class JclOperands {
     /**
      * Splits a parenthesized value into its subparameters: {@code (A,(B,C))} gives {@code A} and
      * {@code (B,C)}. A value without parentheses is a single subparameter.
+     *
+     * @param value the parameter value as coded
+     * @return the subparameters, as coded
      */
     public static List<String> subparameters(String value) {
         if (value.length() >= 2 && value.charAt(0) == '('
@@ -194,7 +273,12 @@ public final class JclOperands {
         return List.of(value);
     }
 
-    /** Removes enclosing apostrophes and turns doubled apostrophes into one. */
+    /**
+     * Removes enclosing apostrophes and turns doubled apostrophes into one.
+     *
+     * @param value the value as coded
+     * @return the unquoted value, or {@code value} itself when it is not enclosed in apostrophes
+     */
     public static String unquote(String value) {
         if (value.length() >= 2 && value.charAt(0) == '\''
                 && value.charAt(value.length() - 1) == '\'') {

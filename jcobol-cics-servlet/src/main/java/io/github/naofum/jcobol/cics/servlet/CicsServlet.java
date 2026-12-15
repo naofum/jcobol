@@ -31,23 +31,46 @@ import java.util.Map;
 /** Jakarta Servlet adapter for generated EXEC CICS programs. */
 public final class CicsServlet extends HttpServlet {
 
+    /** Servlet context attribute name from which {@link #init()} reads the {@link CicsApplication}. */
     public static final String APPLICATION_ATTRIBUTE =
             "io.github.naofum.jcobol.cics.application";
 
+    /** The application that handles requests. */
     private CicsApplication application;
+    /** The maximum accepted request body size in bytes. */
     private int maxBodyBytes = 1_048_576;
 
+    /**
+     * Creates a servlet whose application is set later with {@link #setApplication} or read from
+     * the {@link #APPLICATION_ATTRIBUTE} servlet context attribute.
+     */
     public CicsServlet() {
     }
 
+    /**
+     * Creates a servlet for the given application.
+     *
+     * @param application the application that handles requests
+     */
     public CicsServlet(CicsApplication application) {
         this.application = application;
     }
 
+    /**
+     * Sets the application that handles requests.
+     *
+     * @param application the application
+     */
     public void setApplication(CicsApplication application) {
         this.application = application;
     }
 
+    /**
+     * Sets the maximum request body size. Larger requests are rejected with HTTP 413 and the error
+     * code {@code LENGERR}. The default is 1 MiB (1,048,576 bytes).
+     *
+     * @param maxBodyBytes the maximum body size in bytes
+     */
     public void setMaxBodyBytes(int maxBodyBytes) {
         this.maxBodyBytes = maxBodyBytes;
     }

@@ -24,10 +24,20 @@ public final class CobolVersionException extends IllegalStateException {
 
     private static final long serialVersionUID = 1L;
 
+    /** The COBOL PROGRAM-ID. */
     private final String programId;
+    /** The JCOBOL version that compiled the program. */
     private final String compiledWith;
+    /** The JCOBOL version of the runtime. */
     private final String runtime;
 
+    /**
+     * Creates an exception.
+     *
+     * @param programId the COBOL PROGRAM-ID
+     * @param compiledWith the JCOBOL version that compiled the program
+     * @param runtime the JCOBOL version of the runtime
+     */
     public CobolVersionException(String programId, String compiledWith, String runtime) {
         super("COBOL program " + programId + " was compiled by JCOBOL " + compiledWith
                 + " but the runtime is JCOBOL " + runtime
@@ -37,16 +47,29 @@ public final class CobolVersionException extends IllegalStateException {
         this.runtime = runtime;
     }
 
+    /**
+     * Returns the COBOL PROGRAM-ID of the program.
+     *
+     * @return the program identifier
+     */
     public String programId() {
         return programId;
     }
 
-    /** The JCOBOL version that compiled the program. */
+    /**
+     * The JCOBOL version that compiled the program.
+     *
+     * @return the compiler version
+     */
     public String compiledWith() {
         return compiledWith;
     }
 
-    /** The JCOBOL version of the runtime. */
+    /**
+     * The JCOBOL version of the runtime.
+     *
+     * @return the runtime version
+     */
     public String runtime() {
         return runtime;
     }

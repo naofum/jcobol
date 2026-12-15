@@ -24,7 +24,11 @@ import java.util.Locale;
 
 /**
  * A small set of COBOL intrinsic functions supported by the PoC.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolIntrinsic {
 
     private CobolIntrinsic() {

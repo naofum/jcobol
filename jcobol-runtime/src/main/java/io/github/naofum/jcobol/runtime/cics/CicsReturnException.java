@@ -15,7 +15,13 @@
  */
 package io.github.naofum.jcobol.runtime.cics;
 
+import io.github.naofum.jcobol.runtime.Internal;
 /** Thrown by EXEC CICS RETURN to return to the caller or finish the request. */
+/**
+ * Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
+ */
+@Internal
 public final class CicsReturnException extends CicsTransferException {
 
     public CicsReturnException(String transactionId, byte[] commarea) {

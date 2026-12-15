@@ -27,6 +27,7 @@ import java.util.Objects;
  */
 public final class EncodingContext {
 
+    /** The CP932 ({@code windows-31j}) charset. */
     public static final Charset CP932 = Cp932FixedNationalCodec.CP932;
 
     private final Charset sourceCharset;
@@ -48,6 +49,12 @@ public final class EncodingContext {
         this.collationCharset = Objects.requireNonNull(collationCharset, "collationCharset");
     }
 
+    /**
+     * Returns the modern profile: UTF-8 for source, data, terminal, and collation, and UTF-16BE for
+     * national fields.
+     *
+     * @return the modern UTF-8 encoding context
+     */
     public static EncodingContext modernUtf8() {
         return new EncodingContext(
                 StandardCharsets.UTF_8,
@@ -57,6 +64,12 @@ public final class EncodingContext {
                 StandardCharsets.UTF_8);
     }
 
+    /**
+     * Returns the legacy profile: UTF-8 source, CP932 data, terminal, and collation, and the CP932
+     * two-byte national codec.
+     *
+     * @return the legacy CP932 encoding context
+     */
     public static EncodingContext legacyCp932() {
         return new EncodingContext(
                 StandardCharsets.UTF_8,
@@ -66,42 +79,97 @@ public final class EncodingContext {
                 CP932);
     }
 
+    /**
+     * Returns the charset of COBOL source and copybook files.
+     *
+     * @return the source charset
+     */
     public Charset sourceCharset() {
         return sourceCharset;
     }
 
+    /**
+     * Returns the charset of alphanumeric data items and line-sequential file text.
+     *
+     * @return the data charset
+     */
     public Charset dataCharset() {
         return dataCharset;
     }
 
+    /**
+     * Returns the codec for national ({@code PIC N}) data items.
+     *
+     * @return the national codec
+     */
     public NationalCodec nationalCodec() {
         return nationalCodec;
     }
 
+    /**
+     * Returns the charset for terminal input and output.
+     *
+     * @return the terminal charset
+     */
     public Charset terminalCharset() {
         return terminalCharset;
     }
 
+    /**
+     * Returns the charset associated with collation.
+     *
+     * @return the collation charset
+     */
     public Charset collationCharset() {
         return collationCharset;
     }
 
+    /**
+     * Returns a copy of this context with a different source charset.
+     *
+     * @param value the new source charset
+     * @return a new encoding context
+     */
     public EncodingContext withSourceCharset(Charset value) {
         return new EncodingContext(value, dataCharset, nationalCodec, terminalCharset, collationCharset);
     }
 
+    /**
+     * Returns a copy of this context with a different data charset.
+     *
+     * @param value the new data charset
+     * @return a new encoding context
+     */
     public EncodingContext withDataCharset(Charset value) {
         return new EncodingContext(sourceCharset, value, nationalCodec, terminalCharset, collationCharset);
     }
 
+    /**
+     * Returns a copy of this context with a different national codec.
+     *
+     * @param value the new national codec
+     * @return a new encoding context
+     */
     public EncodingContext withNationalCodec(NationalCodec value) {
         return new EncodingContext(sourceCharset, dataCharset, value, terminalCharset, collationCharset);
     }
 
+    /**
+     * Returns a copy of this context with a different terminal charset.
+     *
+     * @param value the new terminal charset
+     * @return a new encoding context
+     */
     public EncodingContext withTerminalCharset(Charset value) {
         return new EncodingContext(sourceCharset, dataCharset, nationalCodec, value, collationCharset);
     }
 
+    /**
+     * Returns a copy of this context with a different collation charset.
+     *
+     * @param value the new collation charset
+     * @return a new encoding context
+     */
     public EncodingContext withCollationCharset(Charset value) {
         return new EncodingContext(sourceCharset, dataCharset, nationalCodec, terminalCharset, value);
     }

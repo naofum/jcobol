@@ -39,6 +39,7 @@ import java.util.function.Supplier;
  */
 public final class CobolRuntime {
 
+    /** Java package of generated program classes. */
     public static final String GENERATED_PACKAGE = "io.github.naofum.jcobol.generated";
 
     private static final PrintStream DEFAULT_OUT =
@@ -68,6 +69,12 @@ public final class CobolRuntime {
     private CobolRuntime() {
     }
 
+    /**
+     * Registers a factory for a COBOL program, used by {@link #load(String)} and {@code CALL}.
+     *
+     * @param programId COBOL program name, matched case-insensitively
+     * @param supplier creates a new program instance
+     */
     public static void register(String programId, Supplier<CobolProgram> supplier) {
         REGISTRY.put(programId.toUpperCase(Locale.ROOT), Objects.requireNonNull(supplier, "supplier"));
     }
@@ -75,6 +82,8 @@ public final class CobolRuntime {
     /**
      * Starts a run unit for a concurrent CICS request on the current thread; see
      * {@link CobolRunUnit}.
+     *
+     * @throws IllegalStateException if a run unit is already active on this thread
      */
     public static void beginRequest() {
         if (CobolRunUnit.current() != null) {
@@ -92,12 +101,24 @@ public final class CobolRuntime {
         }
     }
 
-    /** Marks a program as active so contained programs can reach GLOBAL declarations. */
+    /**
+     * Marks a program as active so contained programs can reach GLOBAL declarations.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param program the program being entered
+     */
+    @Internal
     public static void enterProgram(CobolProgram program) {
         PROGRAM_STACK.get().push(Objects.requireNonNull(program, "program"));
     }
 
-    /** Removes the innermost active program. */
+    /**
+     * Removes the innermost active program.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     */
+    @Internal
     public static void leaveProgram() {
         java.util.Deque<CobolProgram> stack = PROGRAM_STACK.get();
         if (!stack.isEmpty()) {
@@ -110,7 +131,14 @@ public final class CobolRuntime {
 
     /**
      * Asks the active programs, innermost first, to run a GLOBAL USE declarative for a file.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param file the COBOL file name whose operation failed
+     * @param mode the file's open mode name, such as {@code INPUT}; {@code null} is treated as empty
+     * @return {@code true} when an active program ran a matching declarative
      */
+    @Internal
     public static boolean invokeGlobalDeclarative(String file, String mode) {
         for (CobolProgram program : PROGRAM_STACK.get()) {
             if (program.invokeGlobalDeclarative(file, mode == null ? "" : mode)) {
@@ -121,7 +149,11 @@ public final class CobolRuntime {
     }
 
     /**
-     * Registers a Java handler for a COBOL {@code CALL} target.
+     * Registers a Java handler for a COBOL {@code CALL} target. Handlers take precedence over
+     * registered and generated programs of the same name.
+     *
+     * @param programId CALL target name, matched case-insensitively
+     * @param handler the handler
      */
     public static void register(String programId, CobolCallHandler handler) {
         HANDLERS.put(programId.toUpperCase(Locale.ROOT), Objects.requireNonNull(handler, "handler"));
@@ -129,7 +161,11 @@ public final class CobolRuntime {
 
     /**
      * Invokes a COBOL CALL target: a registered Java handler, a registered COBOL program, or a
-     * generated program class visible to the active class loader.
+     * generated program class visible to the active class loader. BY REFERENCE arguments are
+     * written back after the call.
+     *
+     * @param call the invocation
+     * @throws CobolCallException if the program name is blank or the target cannot be found
      */
     public static void call(CobolCall call) {
         Objects.requireNonNull(call, "call");
@@ -175,7 +211,10 @@ public final class CobolRuntime {
 
     /**
      * Removes a registered Java handler or COBOL program factory. Generated classes cannot be
-     * unloaded from the JVM, so a cancelled generated program can still be loaded again.
+     * unloaded from the JVM, so a cancelled generated program can still be loaded again. A cached
+     * instance of the program is closed, so the next {@code CALL} starts in its initial state.
+     *
+     * @param programName program name, matched case-insensitively
      */
     public static void cancel(String programName) {
         Objects.requireNonNull(programName, "programName");
@@ -195,6 +234,11 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Sets the class loader used on the current thread to find generated programs for {@code CALL}.
+     *
+     * @param loader the class loader, or {@code null} to use the default
+     */
     public static void setCallClassLoader(ClassLoader loader) {
         if (loader == null) {
             CALL_LOADER.remove();
@@ -203,10 +247,24 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Sets the command-line arguments returned by {@code ACCEPT ... FROM COMMAND-LINE} on the
+     * current thread.
+     *
+     * @param arguments the arguments, joined with spaces; {@code null} means none
+     */
     public static void setCommandLine(String... arguments) {
         COMMAND_LINE.set(arguments == null ? new String[0] : arguments.clone());
     }
 
+    /**
+     * Returns the command-line arguments of the current thread, joined with spaces.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return the command line, or an empty string
+     */
+    @Internal
     public static String commandLine() {
         return String.join(" ", COMMAND_LINE.get());
     }
@@ -215,7 +273,14 @@ public final class CobolRuntime {
     private static final boolean DEBUGGING = !"OFF".equalsIgnoreCase(
             System.getenv().getOrDefault("COB_DEBUG", "ON"));
 
-    /** Object-time debugging switch. Debugging procedures run when this is true. */
+    /**
+     * Object-time debugging switch. Debugging procedures run when this is true.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return {@code false} when the {@code COB_DEBUG} environment variable is {@code OFF}
+     */
+    @Internal
     public static boolean debuggingEnabled() {
         return DEBUGGING;
     }
@@ -230,7 +295,13 @@ public final class CobolRuntime {
         }
     }
 
-    /** State of COBOL SPECIAL-NAMES switch {@code number} (1-based). */
+    /**
+     * State of COBOL SPECIAL-NAMES switch {@code number} (1-based). Initial values come from the
+     * {@code COB_SWITCH_<n>} environment variables.
+     *
+     * @param number switch number, from 1 to 8
+     * @return {@code true} if the switch is on; {@code false} for an out-of-range number
+     */
     public static boolean switchState(int number) {
         if (number < 1 || number > SWITCHES.length) {
             return false;
@@ -238,7 +309,12 @@ public final class CobolRuntime {
         return switches()[number - 1];
     }
 
-    /** Sets a switch for the current run unit, or for the JVM outside a run unit. */
+    /**
+     * Sets a switch for the current run unit, or for the JVM outside a run unit.
+     *
+     * @param number switch number, from 1 to 8; other numbers are ignored
+     * @param value {@code true} for on
+     */
     public static void setSwitch(int number, boolean value) {
         if (number >= 1 && number <= SWITCHES.length) {
             switches()[number - 1] = value;
@@ -257,7 +333,16 @@ public final class CobolRuntime {
         }
     }
 
-    /** Evaluates a COBOL class condition (NUMERIC / ALPHABETIC / ...) for a value. */
+    /**
+     * Evaluates a COBOL class condition (NUMERIC / ALPHABETIC / ...) for a value.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param value the value to test; trailing spaces are ignored
+     * @param kind {@code NUMERIC}, {@code ALPHABETIC}, {@code ALPHABETIC-LOWER} or {@code ALPHABETIC-UPPER}
+     * @return {@code true} if the value belongs to the class
+     */
+    @Internal
     public static boolean classTest(String value, String kind) {
         String text = value == null ? "" : value;
         int end = text.length();
@@ -280,7 +365,14 @@ public final class CobolRuntime {
     /**
      * Tests a user-defined class declared in SPECIAL-NAMES. The ranges array contains
      * alternating from/to single-character strings.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param value the value to test; trailing spaces are ignored
+     * @param ranges alternating from / to characters of the class
+     * @return {@code true} if the value is not empty and every character is in a range
      */
+    @Internal
     public static boolean userClassTest(String value, String... ranges) {
         String text = value == null ? "" : value;
         int end = text.length();
@@ -345,7 +437,16 @@ public final class CobolRuntime {
         return true;
     }
 
-    /** Values of the HIGH-VALUE / LOW-VALUE / QUOTE figurative constants. */
+    /**
+     * Values of the HIGH-VALUE / LOW-VALUE / QUOTE figurative constants.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param kind {@code LOW_VALUE}, {@code HIGH_VALUE} or {@code QUOTE}; other values give spaces
+     * @param length number of characters; negative values give an empty string
+     * @return the constant repeated {@code length} times
+     */
+    @Internal
     public static String specialString(String kind, int length) {
         int size = Math.max(length, 0);
         return switch (kind) {
@@ -357,7 +458,16 @@ public final class CobolRuntime {
         };
     }
 
-    /** Repeats a literal to fill a field for an ALL literal comparison. */
+    /**
+     * Repeats a literal to fill a field for an ALL literal comparison.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param pattern the literal to repeat
+     * @param length length of the result
+     * @return the literal repeated and truncated to {@code length}, or an empty string
+     */
+    @Internal
     public static String allLiteral(String pattern, int length) {
         if (pattern == null || pattern.isEmpty() || length <= 0) {
             return "";
@@ -375,6 +485,9 @@ public final class CobolRuntime {
      * Resolves an unquoted ASSIGN name. An explicit override set by
      * {@link #setFileName(String, String)} wins, then the value of the environment variable
      * with that name (or {@code DD_<name>}); otherwise the name itself is used as the path.
+     *
+     * @param name the ASSIGN name
+     * @return the resolved file path
      */
     public static String resolveFileName(String name) {
         String key = name.toUpperCase(Locale.ROOT);
@@ -425,6 +538,9 @@ public final class CobolRuntime {
     /**
      * Overrides the path of an unquoted ASSIGN name for the current run unit, or for the JVM
      * outside a run unit.
+     *
+     * @param name the ASSIGN name, matched case-insensitively
+     * @param path the file path to use
      */
     public static void setFileName(String name, String path) {
         fileNames().put(name.toUpperCase(Locale.ROOT), path);
@@ -449,11 +565,23 @@ public final class CobolRuntime {
     /**
      * Makes {@code OPEN OUTPUT} of a sequential file at this path append instead of replacing
      * the file, as for an MVS dataset allocated with {@code DISP=MOD}.
+     *
+     * @param path the file path
      */
     public static void setAppendOutput(Path path) {
         appendOutput().add(path.toAbsolutePath().normalize().toString());
     }
 
+    /**
+     * Returns whether {@code OPEN OUTPUT} of the file at this path appends; see
+     * {@link #setAppendOutput(Path)}.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param path the file path
+     * @return {@code true} if output to the file appends
+     */
+    @Internal
     public static boolean appendsOutput(Path path) {
         String key = path.toAbsolutePath().normalize().toString();
         CobolRunUnit unit = CobolRunUnit.current();
@@ -463,11 +591,24 @@ public final class CobolRuntime {
         return !APPEND_OUTPUT.isEmpty() && APPEND_OUTPUT.contains(key);
     }
 
-    /** The Java class name generated for a COBOL program name. */
+    /**
+     * The Java class name generated for a COBOL program name.
+     *
+     * @param programId COBOL program name; a name containing {@code .} is returned unchanged
+     * @return the fully qualified class name
+     */
     public static String programClassName(String programId) {
         return className(programId);
     }
 
+    /**
+     * Creates a program from the registry, or from a generated class on the runtime's class
+     * path. Programs cached by earlier {@code CALL}s are closed first.
+     *
+     * @param programId COBOL program name or fully qualified class name
+     * @return a new program instance
+     * @throws IllegalArgumentException if the program cannot be found
+     */
     public static CobolProgram load(String programId) {
         Objects.requireNonNull(programId, "programId");
         clearCalledPrograms();
@@ -482,6 +623,14 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Loads a program from a directory of compiled classes or a JAR file.
+     *
+     * @param classesDir directory or JAR file containing the generated classes
+     * @param programId COBOL program name or fully qualified class name
+     * @return a new program instance
+     * @throws IllegalArgumentException if the program cannot be found
+     */
     public static CobolProgram load(Path classesDir, String programId) {
         Objects.requireNonNull(classesDir, "classesDir");
         return load(java.util.List.of(classesDir), programId);
@@ -490,6 +639,11 @@ public final class CobolRuntime {
     /**
      * Loads a program from a class path of directories and JAR files. Programs it calls are
      * looked up on the same class path.
+     *
+     * @param classPath directories and JAR files containing the generated classes
+     * @param programId COBOL program name or fully qualified class name
+     * @return a new program instance
+     * @throws IllegalArgumentException if a class path entry is invalid or the program cannot be found
      */
     public static CobolProgram load(java.util.List<Path> classPath, String programId) {
         Objects.requireNonNull(classPath, "classPath");
@@ -512,6 +666,10 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Removes all registered programs and handlers, closes cached called programs, ends the
+     * current run unit, and resets the call class loader of the current thread.
+     */
     public static void clearRegistry() {
         REGISTRY.clear();
         HANDLERS.clear();
@@ -550,14 +708,22 @@ public final class CobolRuntime {
     /**
      * Control-flow helper used by generated code. Declared as a normal void method so javac does
      * not mark following COBOL statements as unreachable.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param target name of the paragraph or section to go to
      */
+    @Internal
     public static void goTo(String target) {
         throw new CobolGotoException(target);
     }
 
     /**
      * Control-flow helper used by generated code for STOP RUN and GOBACK.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
      */
+    @Internal
     public static void stopRun() {
         throw new CobolStopRunException();
     }
@@ -565,25 +731,42 @@ public final class CobolRuntime {
     /**
      * Control-flow helper for EXIT PARAGRAPH. Declared as void so generated statements after it
      * remain reachable for javac.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
      */
+    @Internal
     public static void exitParagraph() {
         throw new CobolExitParagraphException();
     }
 
+    /**
+     * Control-flow helper for EXIT SECTION.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param section name of the section to exit
+     */
+    @Internal
     public static void exitSection(String section) {
         throw new CobolExitSectionException(section);
     }
 
     /**
      * Control-flow helper for EXIT PERFORM.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
      */
+    @Internal
     public static void exitPerform() {
         throw new CobolExitPerformException();
     }
 
     /**
      * Control-flow helper for EXIT PERFORM CYCLE.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
      */
+    @Internal
     public static void exitPerformCycle() {
         throw new CobolExitPerformCycleException();
     }
@@ -591,11 +774,22 @@ public final class CobolRuntime {
     /**
      * Control-flow helper for GOBACK. When called as a CALL target, an optional value becomes the
      * CALL RETURNING value.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
      */
+    @Internal
     public static void goBack() {
         throw new CobolStopRunException();
     }
 
+    /**
+     * Control-flow helper for GOBACK RETURNING: sets the RETURNING value of the current CALL.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param returnValue the RETURNING bytes
+     */
+    @Internal
     public static void goBack(byte[] returnValue) {
         CobolCall call = CURRENT_CALL.get();
         if (call != null) {
@@ -607,17 +801,31 @@ public final class CobolRuntime {
     /**
      * Control-flow helper for NEXT SENTENCE. Returning true keeps the generated break reachable
      * from javac's point of view.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return always {@code true}
      */
+    @Internal
     public static boolean nextSentence() {
         return true;
     }
 
+    /**
+     * Returns the {@code DISPLAY} output of the current run unit, or of the JVM.
+     *
+     * @return the output stream; UTF-8 standard output by default
+     */
     public static PrintStream out() {
         CobolRunUnit unit = CobolRunUnit.current();
         return unit != null && unit.out != null ? unit.out : out;
     }
 
-    /** Sets the {@code DISPLAY} output of the current run unit, or of the JVM outside one. */
+    /**
+     * Sets the {@code DISPLAY} output of the current run unit, or of the JVM outside one.
+     *
+     * @param stream the output stream
+     */
     public static void setOut(PrintStream stream) {
         Objects.requireNonNull(stream, "stream");
         CobolRunUnit unit = CobolRunUnit.current();
@@ -628,6 +836,7 @@ public final class CobolRuntime {
         }
     }
 
+    /** Restores the default {@code DISPLAY} output of the current run unit, or of the JVM. */
     public static void resetOut() {
         CobolRunUnit unit = CobolRunUnit.current();
         if (unit != null) {
@@ -637,11 +846,21 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Returns the error output of the current run unit, or of the JVM.
+     *
+     * @return the error stream; UTF-8 standard error by default
+     */
     public static PrintStream err() {
         CobolRunUnit unit = CobolRunUnit.current();
         return unit != null && unit.err != null ? unit.err : err;
     }
 
+    /**
+     * Sets the error output of the current run unit, or of the JVM outside one.
+     *
+     * @param stream the error stream
+     */
     public static void setErr(PrintStream stream) {
         Objects.requireNonNull(stream, "stream");
         CobolRunUnit unit = CobolRunUnit.current();
@@ -652,6 +871,7 @@ public final class CobolRuntime {
         }
     }
 
+    /** Restores the default error output of the current run unit, or of the JVM. */
     public static void resetErr() {
         CobolRunUnit unit = CobolRunUnit.current();
         if (unit != null) {
@@ -661,7 +881,12 @@ public final class CobolRuntime {
         }
     }
 
-    /** Sets the {@code ACCEPT} input of the current run unit, or of the JVM outside one. */
+    /**
+     * Sets the {@code ACCEPT} input of the current run unit, or of the JVM outside one. The
+     * stream is read as UTF-8.
+     *
+     * @param stream the input stream
+     */
     public static void setIn(InputStream stream) {
         Objects.requireNonNull(stream, "stream");
         BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -676,6 +901,7 @@ public final class CobolRuntime {
         }
     }
 
+    /** Restores standard input as the {@code ACCEPT} input of the current run unit, or of the JVM. */
     public static void resetIn() {
         CobolRunUnit unit = CobolRunUnit.current();
         if (unit != null) {
@@ -688,6 +914,14 @@ public final class CobolRuntime {
         }
     }
 
+    /**
+     * Reads a line of {@code ACCEPT} input, removing a leading byte order mark.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @return the line, or {@code null} at end of input
+     */
+    @Internal
     public static String readLine() {
         CobolRunUnit unit = CobolRunUnit.current();
         BufferedReader reader = unit != null && unit.in != null ? unit.in : input;
@@ -713,7 +947,14 @@ public final class CobolRuntime {
 
     /**
      * Pads or truncates a byte sequence to a fixed record length with spaces.
+     *
+     * <p>Internal: used by generated programs (see {@link Internal}).
+     *
+     * @param value the record bytes
+     * @param length the record length
+     * @return a new array of {@code length} bytes
      */
+    @Internal
     public static byte[] padRecord(byte[] value, int length) {
         Objects.requireNonNull(value, "value");
         if (length < 0) {

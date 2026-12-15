@@ -35,7 +35,11 @@ import java.util.Objects;
  * <p>The tree is stored in a single file. Pages are written through on mutation and the header is
  * updated whenever the root or entry count changes. There is no journal and no crash recovery;
  * callers should be able to rebuild the tree from their data file when it is missing or stale.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class PersistentBPlusTree implements AutoCloseable {
 
     public record Entry(byte[] key, long value) {

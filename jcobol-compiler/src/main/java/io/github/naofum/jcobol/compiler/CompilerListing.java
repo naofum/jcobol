@@ -26,7 +26,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Minimal text listing with source, data map, and procedure summary. */
+/**
+ * Minimal text listing with source, data map, and procedure summary.
+ *
+ * @param programId the PROGRAM-ID
+ * @param sourceFile the COBOL source file, or {@code null} if unknown
+ * @param generatedJava the generated Java source file, or {@code null} if unknown
+ * @param sourceLines the source lines after copybook expansion and replacement
+ * @param dataItems the data-division map entries
+ * @param paragraphs the procedure-division paragraph summary
+ */
 public record CompilerListing(
         String programId,
         Path sourceFile,
@@ -35,6 +44,17 @@ public record CompilerListing(
         List<DataEntry> dataItems,
         List<ParagraphEntry> paragraphs) {
 
+    /**
+     * One data item in the data-division map.
+     *
+     * @param level the level number
+     * @param name the data name
+     * @param picture the PICTURE text, or empty if none
+     * @param usage the USAGE name, or empty if none
+     * @param offset the byte offset of the item
+     * @param length the byte length of the item
+     * @param occurs the effective OCCURS count
+     */
     public record DataEntry(
             int level,
             String name,
@@ -45,6 +65,14 @@ public record CompilerListing(
             int occurs) {
     }
 
+    /**
+     * One paragraph in the procedure-division summary.
+     *
+     * @param name the paragraph name
+     * @param section the enclosing section name, or empty if none
+     * @param statements the number of statements in the paragraph
+     * @param line the source line of the first statement, or {@code 0} if unknown
+     */
     public record ParagraphEntry(
             String name,
             String section,
@@ -52,12 +80,22 @@ public record CompilerListing(
             int line) {
     }
 
+    /** Creates a listing with immutable copies of the lists. */
     public CompilerListing {
         sourceLines = List.copyOf(sourceLines);
         dataItems = List.copyOf(dataItems);
         paragraphs = List.copyOf(paragraphs);
     }
 
+    /**
+     * Builds the listing for an analyzed program.
+     *
+     * @param program the analyzed program
+     * @param sourceFile the COBOL source file
+     * @param sourceLines the source lines after copybook expansion and replacement
+     * @param generatedJava the generated Java source file
+     * @return the listing
+     */
     public static CompilerListing build(
             Ast.Program program,
             Path sourceFile,
@@ -99,6 +137,11 @@ public record CompilerListing(
                 paragraphEntries);
     }
 
+    /**
+     * Returns this listing as plain text.
+     *
+     * @return the text listing
+     */
     public String toText() {
         StringBuilder text = new StringBuilder();
         text.append("JCOBOL LISTING\n");
@@ -137,6 +180,11 @@ public record CompilerListing(
         return text.toString();
     }
 
+    /**
+     * Returns this listing as a standalone HTML document.
+     *
+     * @return the HTML listing
+     */
     public String toHtml() {
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n")
@@ -209,6 +257,12 @@ public record CompilerListing(
                 .append("</td></tr>\n");
     }
 
+    /**
+     * Writes this listing as UTF-8 text, creating parent directories as needed.
+     *
+     * @param path the output file
+     * @throws IOException if the file cannot be written
+     */
     public void write(Path path) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         if (parent != null) {

@@ -22,33 +22,68 @@ public final class JclException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    /** Source name of the card in error, or {@code null}. */
     private final String source;
+    /** 1-based line of the card in error, or 0. */
     private final int line;
 
+    /**
+     * Creates an exception without a source position.
+     *
+     * @param message the error message
+     */
     public JclException(String message) {
         this(message, null, 0);
     }
 
+    /**
+     * Creates an exception for a source position. The message is prefixed with
+     * {@code source:line:} when both are known.
+     *
+     * @param message the error message
+     * @param source the source name of the card in error, or {@code null}
+     * @param line the 1-based line of the card in error, or 0
+     */
     public JclException(String message, String source, int line) {
         super(format(message, source, line));
         this.source = source;
         this.line = line;
     }
 
+    /**
+     * Creates an exception for the position of a card.
+     *
+     * @param message the error message
+     * @param card the card in error
+     */
     public JclException(String message, JclCard card) {
         this(message, card.source(), card.line());
     }
 
+    /**
+     * Creates an exception for the position of the first card of a statement.
+     *
+     * @param message the error message
+     * @param statement the statement in error
+     */
     public JclException(String message, JclStatement statement) {
         this(message, statement.source(), statement.line());
     }
 
-    /** Source name of the card in error, or {@code null}. */
+    /**
+     * Source name of the card in error, or {@code null}.
+     *
+     * @return the source name, or {@code null}
+     */
     public String source() {
         return source;
     }
 
-    /** 1-based line of the card in error, or 0. */
+    /**
+     * 1-based line of the card in error, or 0.
+     *
+     * @return the line number, or 0
+     */
     public int line() {
         return line;
     }

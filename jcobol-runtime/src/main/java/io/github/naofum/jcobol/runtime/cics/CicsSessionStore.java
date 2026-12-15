@@ -18,7 +18,19 @@ package io.github.naofum.jcobol.runtime.cics;
 /** Stores CICS session state for pseudo-conversational transactions. */
 public interface CicsSessionStore {
 
+    /**
+     * Returns the session for the given identifier.
+     *
+     * @param sessionId session identifier; may be {@code null} or blank
+     * @return the stored session, or a new empty session when none is stored
+     */
     CicsSession get(String sessionId);
 
+    /**
+     * Stores the session under the given identifier.
+     *
+     * @param sessionId session identifier; implementations ignore {@code null} or blank values
+     * @param session session to store
+     */
     void save(String sessionId, CicsSession session);
 }

@@ -17,7 +17,11 @@ package io.github.naofum.jcobol.runtime;
 
 /**
  * Base class for generated programs. It exposes the working-storage record through the Java API.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public abstract class AbstractCobolProgram implements CobolProgram {
 
     protected final CobolRecord record;

@@ -22,7 +22,11 @@ import java.util.function.IntSupplier;
 
 /**
  * A one-dimensional COBOL OCCURS table.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolTableField {
 
     private final CobolField base;

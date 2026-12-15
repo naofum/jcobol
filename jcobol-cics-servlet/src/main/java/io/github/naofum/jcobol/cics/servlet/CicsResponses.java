@@ -28,6 +28,14 @@ public final class CicsResponses {
     private CicsResponses() {
     }
 
+    /**
+     * Copies the status, headers, and body of a CICS response to a servlet response.
+     * {@code Content-Length} headers are not copied.
+     *
+     * @param source the CICS response
+     * @param target the servlet response
+     * @throws IOException if the body cannot be written
+     */
     public static void write(
             CicsResponse source, HttpServletResponse target) throws IOException {
         target.setStatus(source.status());

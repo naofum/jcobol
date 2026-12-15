@@ -25,7 +25,11 @@ import java.util.Objects;
 
 /**
  * Fixed-length RELATIVE file support for the PoC.
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolRelativeFile implements AutoCloseable {
 
     private final Path path;

@@ -26,6 +26,10 @@ import java.util.Arrays;
  */
 public final class Utf16BeNationalCodec implements NationalCodec {
 
+    /** Creates a UTF-16BE national codec. */
+    public Utf16BeNationalCodec() {
+    }
+
     @Override
     public int byteLength(int charCount) {
         if (charCount < 0) {

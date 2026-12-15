@@ -33,10 +33,28 @@ public final class CicsRequests {
     private CicsRequests() {
     }
 
+    /**
+     * Converts a servlet request using the default body limit of 1 MiB (1,048,576 bytes).
+     *
+     * @param request the servlet request
+     * @return the CICS request
+     * @throws IOException if the body cannot be read
+     * @throws RequestBodyTooLargeException if the body exceeds the default limit
+     */
     public static CicsRequest from(HttpServletRequest request) throws IOException {
         return from(request, 1_048_576);
     }
 
+    /**
+     * Converts a servlet request, copying its method, URI, headers, body, user principal name, and
+     * session ID. An HTTP session is created if the request has none.
+     *
+     * @param request the servlet request
+     * @param maxBodyBytes the maximum number of request body bytes to accept
+     * @return the CICS request
+     * @throws IOException if the body cannot be read
+     * @throws RequestBodyTooLargeException if the body exceeds {@code maxBodyBytes}
+     */
     public static CicsRequest from(
             HttpServletRequest request, int maxBodyBytes) throws IOException {
         Map<String, List<String>> headers = new LinkedHashMap<>();
@@ -76,13 +94,24 @@ public final class CicsRequests {
 
     /** Raised when a request body exceeds the configured limit. */
     public static final class RequestBodyTooLargeException extends IOException {
+        /** The configured body limit in bytes. */
         private final int maxBodyBytes;
 
+        /**
+         * Creates an exception for the given body limit.
+         *
+         * @param maxBodyBytes the configured body limit in bytes
+         */
         public RequestBodyTooLargeException(int maxBodyBytes) {
             super("Request body exceeds " + maxBodyBytes + " bytes");
             this.maxBodyBytes = maxBodyBytes;
         }
 
+        /**
+         * Returns the configured body limit.
+         *
+         * @return the body limit in bytes
+         */
         public int maxBodyBytes() {
             return maxBodyBytes;
         }

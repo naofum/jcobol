@@ -28,7 +28,11 @@ import java.util.function.Supplier;
  * that refers to an external item creates the field; later programs reuse the same handle, so
  * writes are visible on both sides. Inside a {@link CobolRunUnit} the storage belongs to the run
  * unit; otherwise one JVM-wide storage is used.</p>
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolExternalStorage {
 
     /** One storage area. */

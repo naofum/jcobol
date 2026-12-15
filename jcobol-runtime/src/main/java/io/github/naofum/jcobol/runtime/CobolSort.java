@@ -40,7 +40,11 @@ import java.util.PriorityQueue;
  * system temporary directory) and merged into one sorted work file, so any number of records
  * can be sorted. The sort is stable: records with equal keys keep the order in which they were
  * released, which also gives MERGE its order for equal keys (the order of the USING files).
+ *
+ * <p>Internal: used by generated programs and other JCOBOL modules, not part of the API (see
+ * {@link io.github.naofum.jcobol.runtime.Internal}).
  */
+@Internal
 public final class CobolSort {
 
     /** System property with the memory for records in a sort. */

@@ -51,7 +51,15 @@ public final class CobolVersion {
         }
     }
 
-    /** Reads {@code version} from a resource next to {@code type}. */
+    /**
+     * Reads {@code version} from a resource next to {@code type}.
+     *
+     * @param type class whose package contains the resource
+     * @param resource properties resource name, relative to {@code type}
+     * @return the stripped {@code version} property
+     * @throws IllegalStateException if the resource is missing or the version was not filled in by the build
+     * @throws UncheckedIOException if the resource cannot be read
+     */
     public static String read(Class<?> type, String resource) {
         try (InputStream in = type.getResourceAsStream(resource)) {
             if (in == null) {

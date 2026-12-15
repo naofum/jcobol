@@ -57,7 +57,12 @@ public final class Records {
     /** A source of records, read one at a time. */
     public interface Reader extends AutoCloseable {
 
-        /** The next record, or {@code null} at the end. */
+        /**
+         * The next record, or {@code null} at the end.
+         *
+         * @return the record bytes, or {@code null}
+         * @throws IOException if the record cannot be read
+         */
         byte[] next() throws IOException;
 
         @Override
@@ -67,13 +72,26 @@ public final class Records {
     /** A destination of records, written one at a time. */
     public interface Writer extends AutoCloseable {
 
+        /**
+         * Writes one record.
+         *
+         * @param record the record bytes
+         * @throws IOException if the record cannot be written
+         */
         void write(byte[] record) throws IOException;
 
         @Override
         void close() throws IOException;
     }
 
-    /** The record format family: {@code 'F'}, {@code 'V'}, or {@code 'L'} for text lines. */
+    /**
+     * The record format family: {@code 'F'}, {@code 'V'}, or {@code 'L'} for text lines.
+     * A fixed format without a record length is read as text lines.
+     *
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @return the family
+     */
     public static char family(String recordFormat, int recordLength) {
         if (recordFormat != null) {
             String format = recordFormat.toUpperCase(Locale.ROOT);
@@ -87,7 +105,15 @@ public final class Records {
         return 'L';
     }
 
-    /** Opens a file for reading records; a missing file has no records. */
+    /**
+     * Opens a file for reading records; a missing file has no records.
+     *
+     * @param path the file
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @return the reader
+     * @throws IOException if the file cannot be opened
+     */
     public static Reader open(Path path, String recordFormat, int recordLength) throws IOException {
         if (!Files.exists(path)) {
             return empty();
@@ -100,7 +126,13 @@ public final class Records {
         };
     }
 
-    /** Opens the records of a DD statement: none for {@code DUMMY}. */
+    /**
+     * Opens the records of a DD statement: none for {@code DUMMY}.
+     *
+     * @param dd the allocated DD statement
+     * @return the reader
+     * @throws IOException if the file cannot be opened
+     */
     public static Reader open(AllocatedDd dd) throws IOException {
         if (dd.dummy()) {
             return empty();
@@ -108,7 +140,11 @@ public final class Records {
         return open(dd.path(), dd.recordFormat(), dd.recordLength());
     }
 
-    /** A reader without records. */
+    /**
+     * A reader without records.
+     *
+     * @return the reader
+     */
     public static Reader empty() {
         return new Reader() {
             @Override
@@ -122,7 +158,17 @@ public final class Records {
         };
     }
 
-    /** Creates (or, with {@code append}, extends) a file for writing records. */
+    /**
+     * Creates (or, with {@code append}, extends) a file for writing records. Fixed-length records
+     * are padded with spaces or truncated to the record length.
+     *
+     * @param path the file
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @param append true to add records to the end of an existing file
+     * @return the writer
+     * @throws IOException if the file cannot be opened
+     */
     public static Writer create(Path path, String recordFormat, int recordLength, boolean append)
             throws IOException {
         OutputStream out = new BufferedOutputStream(Files.newOutputStream(path,
@@ -155,7 +201,14 @@ public final class Records {
         };
     }
 
-    /** Copies every record of a reader to a writer; returns the number of records. */
+    /**
+     * Copies every record of a reader to a writer; returns the number of records.
+     *
+     * @param reader the source of records
+     * @param writer the destination of records
+     * @return the number of records copied
+     * @throws IOException if a record cannot be read or written
+     */
     public static long copy(Reader reader, Writer writer) throws IOException {
         long count = 0;
         for (byte[] record = reader.next(); record != null; record = reader.next()) {
@@ -165,7 +218,15 @@ public final class Records {
         return count;
     }
 
-    /** All records of a small file, such as control statements. */
+    /**
+     * All records of a small file, such as control statements.
+     *
+     * @param path the file; a missing file has no records
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @return the records
+     * @throws IOException if the file cannot be read
+     */
     public static List<byte[]> read(Path path, String recordFormat, int recordLength)
             throws IOException {
         List<byte[]> records = new ArrayList<>();
@@ -177,6 +238,16 @@ public final class Records {
         return records;
     }
 
+    /**
+     * Writes all records of a small file.
+     *
+     * @param path the file
+     * @param records the records
+     * @param recordFormat {@code RECFM}, or {@code null}
+     * @param recordLength {@code LRECL}, or 0
+     * @param append true to add records to the end of an existing file
+     * @throws IOException if the file cannot be written
+     */
     public static void write(
             Path path, List<byte[]> records, String recordFormat, int recordLength, boolean append)
             throws IOException {
@@ -187,7 +258,13 @@ public final class Records {
         }
     }
 
-    /** A record padded with spaces or truncated to {@code length} bytes. */
+    /**
+     * A record padded with spaces or truncated to {@code length} bytes.
+     *
+     * @param record the record bytes
+     * @param length the record length
+     * @return the record itself when it already has that length, otherwise a copy
+     */
     public static byte[] fixed(byte[] record, int length) {
         if (record.length == length) {
             return record;
@@ -199,7 +276,12 @@ public final class Records {
         return result;
     }
 
-    /** A record without trailing spaces. */
+    /**
+     * A record without trailing spaces.
+     *
+     * @param record the record bytes
+     * @return the record itself when it has no trailing spaces, otherwise a copy
+     */
     public static byte[] stripTrailing(byte[] record) {
         int end = record.length;
         while (end > 0 && record[end - 1] == ' ') {

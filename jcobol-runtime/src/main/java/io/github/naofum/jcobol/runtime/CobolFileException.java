@@ -23,19 +23,37 @@ public final class CobolFileException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    /** The COBOL file name. */
     private final String file;
+    /** The two-character FILE STATUS code. */
     private final String status;
 
+    /**
+     * Creates an exception.
+     *
+     * @param file the COBOL file name
+     * @param status the FILE STATUS code of the failed operation
+     */
     public CobolFileException(String file, String status) {
         super("COBOL file " + file + " failed with FILE STATUS " + status);
         this.file = file;
         this.status = status;
     }
 
+    /**
+     * Returns the COBOL file name.
+     *
+     * @return the file name
+     */
     public String file() {
         return file;
     }
 
+    /**
+     * Returns the FILE STATUS code of the failed operation.
+     *
+     * @return the status code
+     */
     public String status() {
         return status;
     }
