@@ -16,7 +16,6 @@
 package com.github.naofum.jcobol.runtime;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
@@ -25,9 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -48,12 +45,21 @@ public final class CobolSequentialFile implements AutoCloseable {
     private final int varyingMin;
     private final int varyingMax;
     private boolean optional;
-    private InputStream input;
+    private static final int BUFFER_SIZE = 64 * 1024;
+
     private OutputStream output;
     private FileChannel update;
-    private List<byte[]> inputRecords;
-    private int currentIndex = -1;
+    private FileChannel reading;
+    private boolean inputOpen;
+    private final byte[] buffer = new byte[BUFFER_SIZE];
+    private long bufferStart;
+    private int bufferLimit;
+    private long nextOffset;
+    private long currentIndex = -1;
     private int lastRecordIndex = -1;
+    private long lastOffset = -1;
+    private int lastLength;
+    private Offsets offsets;
     private boolean locked;
 
     public CobolSequentialFile(String path, int recordLength) {
@@ -98,16 +104,12 @@ public final class CobolSequentialFile implements AutoCloseable {
         try {
             close();
             if (optional && !Files.exists(path)) {
-                inputRecords = new ArrayList<>();
-                currentIndex = -1;
-                lastRecordIndex = -1;
+                startReading(null);
                 return CobolFileStatus.OPTIONAL_NOT_PRESENT;
             }
-            loadInputRecords();
-            currentIndex = -1;
-            lastRecordIndex = -1;
+            startReading(FileChannel.open(path, StandardOpenOption.READ));
             return CobolFileStatus.OK;
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             closeQuietlyAfterFailure();
             return CobolFileStatus.forOpenException(e);
         }
@@ -128,13 +130,11 @@ public final class CobolSequentialFile implements AutoCloseable {
                 createParentDirectories();
                 Files.createFile(path);
             }
-            loadInputRecords();
             update = FileChannel.open(
                     path,
                     StandardOpenOption.READ,
                     StandardOpenOption.WRITE);
-            currentIndex = -1;
-            lastRecordIndex = -1;
+            startReading(update);
             return missing ? CobolFileStatus.OPTIONAL_NOT_PRESENT : CobolFileStatus.OK;
         } catch (IOException | RuntimeException e) {
             closeQuietlyAfterFailure();
@@ -147,52 +147,6 @@ public final class CobolSequentialFile implements AutoCloseable {
             close();
         } catch (RuntimeException ignored) {
             // Keep the status from the failed open.
-        }
-    }
-
-    private void loadInputRecords() {
-        try {
-            inputRecords = new ArrayList<>();
-            if (lineSequential) {
-                byte[] data = Files.readAllBytes(path);
-                int start = 0;
-                while (start < data.length) {
-                    int end = start;
-                    while (end < data.length && data[end] != '\n') {
-                        end++;
-                    }
-                    int lineEnd = end > start && data[end - 1] == '\r' ? end - 1 : end;
-                    inputRecords.add(lineRecord(data, start, lineEnd));
-                    start = end + 1;
-                }
-            } else {
-                byte[] data = Files.readAllBytes(path);
-                if (varying) {
-                    int offset = 0;
-                    while (offset + 2 <= data.length) {
-                        int length = ((data[offset] & 0xFF) << 8)
-                                | (data[offset + 1] & 0xFF);
-                        offset += 2;
-                        if (length < 0 || offset + length > data.length) {
-                            break;
-                        }
-                        byte[] record = new byte[length];
-                        System.arraycopy(data, offset, record, 0, length);
-                        inputRecords.add(record);
-                        offset += length;
-                    }
-                } else {
-                    for (int offset = 0; offset < data.length; offset += recordLength) {
-                        byte[] record = new byte[recordLength];
-                        Arrays.fill(record, (byte) ' ');
-                        int length = Math.min(recordLength, data.length - offset);
-                        System.arraycopy(data, offset, record, 0, length);
-                        inputRecords.add(record);
-                    }
-                }
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException("Cannot open input file: " + path, e);
         }
     }
 
@@ -241,33 +195,195 @@ public final class CobolSequentialFile implements AutoCloseable {
     }
 
     /**
-     * Reads one fixed-length record. Returns {@code null} at end of file.
+     * Starts reading records from the channel ({@code null} for an absent optional file). Records
+     * are read through a buffer one at a time, so files of any size can be read.
      */
-    public byte[] read() {
-        if (inputRecords == null) {
-            throw new IllegalStateException("File is not open for input: " + path);
-        }
-        if (currentIndex + 1 >= inputRecords.size()) {
+    private void startReading(FileChannel channel) {
+        reading = channel;
+        inputOpen = true;
+        nextOffset = 0;
+        currentIndex = -1;
+        lastRecordIndex = -1;
+        lastOffset = -1;
+        lastLength = 0;
+        offsets = null;
+        bufferStart = 0;
+        bufferLimit = 0;
+    }
+
+    /** A record read at a file position, with the position of its data and of the next record. */
+    private record Item(byte[] record, long dataOffset, int dataLength, long end) {
+    }
+
+    /** Reads the record that starts at {@code start}, or returns {@code null} at the end of the file. */
+    private Item readAt(long start) throws IOException {
+        if (reading == null) {
             return null;
         }
-        currentIndex++;
-        lastRecordIndex = currentIndex;
-        return inputRecords.get(currentIndex);
+        if (varying) {
+            byte[] header = bytes(start, 2);
+            if (header.length < 2) {
+                return null;
+            }
+            int length = ((header[0] & 0xFF) << 8) | (header[1] & 0xFF);
+            byte[] record = bytes(start + 2, length);
+            if (record.length < length) {
+                return null;
+            }
+            return new Item(record, start + 2, length, start + 2 + length);
+        }
+        if (lineSequential) {
+            if (byteAt(start) < 0) {
+                return null;
+            }
+            java.io.ByteArrayOutputStream line = new java.io.ByteArrayOutputStream();
+            long position = start;
+            int value = byteAt(position);
+            while (value >= 0 && value != '\n') {
+                line.write(value);
+                position++;
+                value = byteAt(position);
+            }
+            long end = value < 0 ? position : position + 1;
+            byte[] bytes = line.toByteArray();
+            int lineEnd = bytes.length > 0 && bytes[bytes.length - 1] == '\r' ? bytes.length - 1 : bytes.length;
+            return new Item(lineRecord(bytes, 0, lineEnd), start, (int) (end - start), end);
+        }
+        if (recordLength == 0) {
+            return null;
+        }
+        byte[] data = bytes(start, recordLength);
+        if (data.length == 0) {
+            return null;
+        }
+        byte[] record = new byte[recordLength];
+        Arrays.fill(record, (byte) ' ');
+        System.arraycopy(data, 0, record, 0, data.length);
+        return new Item(record, start, recordLength, start + recordLength);
+    }
+
+    /** The byte at a file position, or -1 at the end of the file. */
+    private int byteAt(long position) throws IOException {
+        if (position < bufferStart || position >= bufferStart + bufferLimit) {
+            if (!fill(position)) {
+                return -1;
+            }
+        }
+        return buffer[(int) (position - bufferStart)] & 0xFF;
+    }
+
+    /** Up to {@code length} bytes from a file position; fewer at the end of the file. */
+    private byte[] bytes(long position, int length) throws IOException {
+        byte[] result = new byte[length];
+        int copied = 0;
+        while (copied < length) {
+            long at = position + copied;
+            if (at < bufferStart || at >= bufferStart + bufferLimit) {
+                if (!fill(at)) {
+                    break;
+                }
+            }
+            int offset = (int) (at - bufferStart);
+            int count = Math.min(length - copied, bufferLimit - offset);
+            System.arraycopy(buffer, offset, result, copied, count);
+            copied += count;
+        }
+        return copied == length ? result : Arrays.copyOf(result, copied);
+    }
+
+    private boolean fill(long position) throws IOException {
+        java.nio.ByteBuffer target = java.nio.ByteBuffer.wrap(buffer);
+        bufferStart = position;
+        bufferLimit = 0;
+        while (target.hasRemaining()) {
+            int count = reading.read(target, position + target.position());
+            if (count < 0) {
+                break;
+            }
+            if (count == 0 && target.position() > 0) {
+                break;
+            }
+        }
+        bufferLimit = target.position();
+        return bufferLimit > 0;
+    }
+
+    /**
+     * Reads one record. Returns {@code null} at end of file.
+     */
+    public byte[] read() {
+        requireReading();
+        try {
+            Item item = readAt(nextOffset);
+            if (item == null) {
+                return null;
+            }
+            currentIndex++;
+            if (offsets != null && currentIndex == offsets.size()) {
+                offsets.add(nextOffset);
+            }
+            accept(item);
+            return item.record();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read file: " + path, e);
+        }
     }
 
     /**
      * Reads the record before the last record returned by {@link #read()}.
      */
     public byte[] readPrevious() {
-        if (inputRecords == null) {
-            throw new IllegalStateException("File is not open for input: " + path);
-        }
+        requireReading();
         if (currentIndex <= 0) {
             return null;
         }
-        currentIndex--;
-        lastRecordIndex = currentIndex;
-        return inputRecords.get(currentIndex);
+        try {
+            long target = currentIndex - 1;
+            Item item = readAt(startOf(target));
+            if (item == null) {
+                return null;
+            }
+            currentIndex = target;
+            accept(item);
+            return item.record();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read file: " + path, e);
+        }
+    }
+
+    private void accept(Item item) {
+        lastRecordIndex = (int) Math.min(Integer.MAX_VALUE, currentIndex);
+        lastOffset = item.dataOffset();
+        lastLength = item.dataLength();
+        nextOffset = item.end();
+    }
+
+    /**
+     * The file position of record {@code index}. Fixed-length records are computed; for other
+     * formats the record positions are collected the first time they are needed.
+     */
+    private long startOf(long index) throws IOException {
+        if (!varying && !lineSequential) {
+            return index * recordLength;
+        }
+        if (offsets == null) {
+            offsets = new Offsets();
+        }
+        while (offsets.size() <= index) {
+            long start = 0;
+            if (offsets.size() > 0) {
+                Item last = readAt(offsets.get(offsets.size() - 1));
+                start = last == null ? nextOffset : last.end();
+            }
+            offsets.add(start);
+        }
+        return offsets.get(index);
+    }
+
+    private void requireReading() {
+        if (!inputOpen) {
+            throw new IllegalStateException("File is not open for input: " + path);
+        }
     }
 
     /**
@@ -281,21 +397,41 @@ public final class CobolSequentialFile implements AutoCloseable {
         if (lastRecordIndex < 0) {
             throw new IllegalStateException("REWRITE requires a preceding READ: " + path);
         }
-        byte[] buffer = new byte[recordLength];
+        int length = varying ? lastLength : recordLength;
+        byte[] buffer = new byte[length];
         Arrays.fill(buffer, (byte) ' ');
-        System.arraycopy(record, 0, buffer, 0, Math.min(record.length, recordLength));
+        System.arraycopy(record, 0, buffer, 0, Math.min(record.length, length));
         try {
             java.nio.ByteBuffer bytes = java.nio.ByteBuffer.wrap(buffer);
-            long position = (long) lastRecordIndex * recordLength;
             while (bytes.hasRemaining()) {
-                update.write(bytes, position + bytes.position());
+                update.write(bytes, lastOffset + bytes.position());
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot rewrite file: " + path, e);
         }
-        inputRecords.set(lastRecordIndex, buffer);
+        bufferLimit = 0;
     }
 
+    /** Record positions as a growable array of longs. */
+    private static final class Offsets {
+        private long[] values = new long[1024];
+        private int size;
+
+        int size() {
+            return size;
+        }
+
+        long get(long index) {
+            return values[(int) index];
+        }
+
+        void add(long value) {
+            if (size == values.length) {
+                values = Arrays.copyOf(values, values.length * 2);
+            }
+            values[size++] = value;
+        }
+    }
     /**
      * Builds a fixed-length record from one line's bytes. The bytes are kept as is so that
      * undecodable data survives a read; an over-long line is truncated at a character boundary.
@@ -468,8 +604,7 @@ public final class CobolSequentialFile implements AutoCloseable {
     }
 
     public boolean isOpen() {
-        return input != null || output != null
-                || update != null || inputRecords != null;
+        return output != null || update != null || inputOpen;
     }
 
     /** CLOSE WITH LOCK prevents any subsequent OPEN of this file. */
@@ -491,13 +626,17 @@ public final class CobolSequentialFile implements AutoCloseable {
 
     @Override
     public void close() {
-        closeQuietly(input);
         closeQuietly(output);
+        if (reading != update) {
+            closeQuietly(reading);
+        }
         closeQuietly(update);
-        input = null;
         output = null;
         update = null;
-        inputRecords = null;
+        reading = null;
+        inputOpen = false;
+        offsets = null;
+        bufferLimit = 0;
         currentIndex = -1;
         lastRecordIndex = -1;
     }

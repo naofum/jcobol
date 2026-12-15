@@ -183,4 +183,89 @@ class CobolSequentialFileTest {
 
         assertThat(Files.readAllBytes(path)).isEqualTo("AAABBB".getBytes(StandardCharsets.US_ASCII));
     }
+
+    @Test
+    void readsLargeFilesRecordByRecordAcrossBufferBoundaries() throws Exception {
+        Path path = tempDirectory.resolve("large.dat");
+        int count = 50_000;
+        CobolSequentialFile file = new CobolSequentialFile(path.toString(), 13);
+        file.openOutput();
+        for (int index = 0; index < count; index++) {
+            file.write(String.format("REC%010d", index).getBytes(StandardCharsets.US_ASCII));
+        }
+        file.close();
+
+        file.openInput();
+        int read = 0;
+        for (byte[] record = file.read(); record != null; record = file.read()) {
+            assertThat(new String(record, StandardCharsets.US_ASCII)).isEqualTo(String.format("REC%010d", read));
+            read++;
+        }
+        assertThat(read).isEqualTo(count);
+        assertThat(new String(file.readPrevious(), StandardCharsets.US_ASCII))
+                .isEqualTo(String.format("REC%010d", count - 2));
+        file.close();
+    }
+
+    @Test
+    void readsPreviousVaryingAndLineSequentialRecords() throws Exception {
+        Path varying = tempDirectory.resolve("varying.dat");
+        CobolSequentialFile file = new CobolSequentialFile(
+                varying.toString(), 10, false, StandardCharsets.US_ASCII, true, 1, 10);
+        file.openOutput();
+        for (String text : new String[] {"A", "BBB", "CCCCC", "DD"}) {
+            file.write(text.getBytes(StandardCharsets.US_ASCII));
+        }
+        file.close();
+        file.openInput();
+        assertThat(text(file.read())).isEqualTo("A");
+        assertThat(text(file.read())).isEqualTo("BBB");
+        assertThat(text(file.read())).isEqualTo("CCCCC");
+        assertThat(text(file.readPrevious())).isEqualTo("BBB");
+        assertThat(text(file.readPrevious())).isEqualTo("A");
+        assertThat(file.readPrevious()).isNull();
+        assertThat(text(file.read())).isEqualTo("BBB");
+        assertThat(text(file.read())).isEqualTo("CCCCC");
+        assertThat(text(file.read())).isEqualTo("DD");
+        assertThat(file.read()).isNull();
+        file.close();
+
+        Path lines = tempDirectory.resolve("lines.txt");
+        String longLine = "L".repeat(100_000);
+        Files.writeString(lines, "ONE\r\nTWO\n" + longLine + "\nLAST", StandardCharsets.US_ASCII);
+        CobolSequentialFile text = new CobolSequentialFile(lines.toString(), 5, true, StandardCharsets.US_ASCII);
+        text.openInput();
+        assertThat(text(text.read())).isEqualTo("ONE  ");
+        assertThat(text(text.read())).isEqualTo("TWO  ");
+        assertThat(text(text.read())).isEqualTo("LLLLL");
+        assertThat(text(text.read())).isEqualTo("LAST ");
+        assertThat(text.read()).isNull();
+        assertThat(text(text.readPrevious())).isEqualTo("LLLLL");
+        assertThat(text(text.readPrevious())).isEqualTo("TWO  ");
+        text.close();
+    }
+
+    @Test
+    void rewritesVaryingRecordsInPlace() throws Exception {
+        Path path = tempDirectory.resolve("rewrite-varying.dat");
+        CobolSequentialFile file = new CobolSequentialFile(
+                path.toString(), 10, false, StandardCharsets.US_ASCII, true, 1, 10);
+        file.openOutput();
+        file.write("AAAA".getBytes(StandardCharsets.US_ASCII));
+        file.write("BB".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+        file.openInputOutput();
+        file.read();
+        file.read();
+        file.rewrite("XY".getBytes(StandardCharsets.US_ASCII));
+        file.close();
+        file.openInput();
+        assertThat(text(file.read())).isEqualTo("AAAA");
+        assertThat(text(file.read())).isEqualTo("XY");
+        file.close();
+    }
+
+    private static String text(byte[] record) {
+        return new String(record, StandardCharsets.US_ASCII);
+    }
 }

@@ -540,9 +540,8 @@ standardized language. Tests come from three sources:
 - Concatenated DD statements are copied into one work file before the step (streaming, so
   this costs disk space, not memory); output to a concatenation goes to that copy.
 - Datasets are streamed by `IEBGENER`, `IDCAMS` (`REPRO`, `PRINT`), `SORT`, `SYSIN` for
-  `ACCEPT`, and external commands. In-stream data (`DD *`) is held in memory with the JCL, and
-  the JCOBOL runtime reads a sequential file into memory when a COBOL program opens it for
-  input.
+  `ACCEPT`, external commands, and COBOL sequential files. In-stream data (`DD *`) is held in
+  memory with the JCL, and the COBOL `SORT` statement sorts its records in memory.
 - GDG bases have only `LIMIT`; `NOSCRATCH`, `EMPTY`, and model DSCBs are not modeled. (MVS 3.8j
   needs a model DSCB in `DCB=` to create a generation; the runner does not.)
 - `SORT` follows DFSORT, not the OS/360 Sort/Merge of MVS 3.8j (which has no `INCLUDE`,
