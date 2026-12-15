@@ -4,7 +4,7 @@
 
 The project is aimed at practical migration of batch and CICS-style workloads, not at complete COBOL or CICS compatibility. It is an early-stage implementation and should not be treated as production-ready.
 
-> JCOBOL is not yet released. Releases go to Maven Central as `io.github.naofum:jcobol-<module>` and to the Gradle Plugin Portal as plugin `io.github.naofum.jcobol`; until then, build from source and use `gradlew publishToMavenLocal` or a composite build as shown in the examples. See [Releasing](docs/releasing.md).
+> JCOBOL is published to Maven Central as `io.github.naofum:jcobol-<module>` (latest: `0.1.0`), with the Gradle plugin `io.github.naofum.jcobol`. The CLI is attached to the [GitHub releases](https://github.com/naofum/jcobol/releases). See [Installation](#installation).
 >
 > This is an independent project and is not affiliated with IBM or Oracle. CICS, DB2, and Oracle are trademarks of their respective owners; COBOL is a standardized language name.
 
@@ -51,6 +51,52 @@ EXEC CICS RETURN END-EXEC.
 ```
 
 See the [EXEC SQL guide](docs/sql.md) and [CICS guide](docs/cics.md) for the full profiles.
+
+## Installation
+
+Gradle, with the plugin compiling the COBOL sources in `src/main/cobol`:
+
+```kotlin
+// settings.gradle.kts
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+// build.gradle.kts
+plugins {
+    java
+    id("io.github.naofum.jcobol") version "0.1.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("io.github.naofum:jcobol-runtime:0.1.0")
+}
+```
+
+Maven, for the runtime of programs compiled elsewhere:
+
+```xml
+<dependency>
+    <groupId>io.github.naofum</groupId>
+    <artifactId>jcobol-runtime</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+Use the same version for the plugin (or compiler) and the runtime: a program runs only with the
+runtime of the JCOBOL version that compiled it. The other modules are `jcobol-compiler`,
+`jcobol-encoding`, `jcobol-cics-servlet`, and `jcobol-jcl`; see
+[API and compatibility](docs/api.md).
+
+The command-line tool is the `jcobol-<version>.zip` of a
+[GitHub release](https://github.com/naofum/jcobol/releases): unzip it and run `bin/jcobol`.
 
 ## Requirements
 
@@ -206,7 +252,7 @@ pwsh ./tools/gnucobol/difftest.ps1 -SkipBuild
 
 ## Gradle plugin
 
-The repository contains a Gradle plugin in `jcobol-gradle-plugin`. Until the first release it is used from `mavenLocal()` or through a composite build (see [`examples/cics/settings.gradle.kts`](examples/cics/settings.gradle.kts)). Use the same version for the plugin and the `jcobol-runtime` dependency; programs check it when they are loaded.
+The Gradle plugin `io.github.naofum.jcobol` (module `jcobol-gradle-plugin`) is published with the other modules; see [Installation](#installation). Inside this repository, the examples use it through a composite build (see [`examples/cics/settings.gradle.kts`](examples/cics/settings.gradle.kts)). Use the same version for the plugin and the `jcobol-runtime` dependency; programs check it when they are loaded.
 
 Main features:
 
@@ -220,7 +266,7 @@ Main features:
 ```kotlin
 plugins {
     java
-    id("io.github.naofum.jcobol")
+    id("io.github.naofum.jcobol") version "0.1.0"
 }
 
 configure<io.github.naofum.jcobol.gradle.JcobolExtension> {

@@ -72,7 +72,7 @@ Generated class files include a `SourceDebugExtension` SMAP. IDEs that support J
 
 ## Gradle plugin
 
-The plugin lives in `jcobol-gradle-plugin`. Until the first release (see [Releasing](releasing.md)), use it from `mavenLocal()` after `gradlew publishToMavenLocal`, or through a composite build. The [CICS demo](../examples/cics/settings.gradle.kts) is a working example.
+The plugin lives in `jcobol-gradle-plugin`. It is published as `io.github.naofum.jcobol` (see the [installation](../README.md#installation) in the README); its plugin marker is also on Maven Central, so `mavenCentral()` in `pluginManagement` repositories is enough. Within this repository, use a composite build. The [CICS demo](../examples/cics/settings.gradle.kts) is a working example.
 
 ```kotlin
 plugins {
@@ -190,7 +190,7 @@ compiler version.
 
 ## Limitations
 
-- The plugin is not released to the Gradle Plugin Portal yet.
+- Development versions (`-SNAPSHOT`) are not published; use `gradlew publishToMavenLocal` or a composite build to try them.
 - Incremental compilation is at COBOL-source granularity; copybook changes use the dependency data recorded during the previous compilation.
 - The build cache is disabled when listing/XREF outputs are enabled, because those reports contain output paths.
 - The compiler is a COBOL-85 subset; see the main [README](../README.md) for scope.
