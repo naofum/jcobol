@@ -445,6 +445,7 @@ Each run writes a job directory:
   JESMSGLG          job start and end, abnormal ends (with times)
   JESYSMSG          step allocation, completion, and disposition messages
   <step>.<ddname>   SYSOUT datasets; <step>.SYSOUT also receives DISPLAY without a SYSOUT DD
+  <step>.<ddname>.pdf  (for example) output of a SYSOUT writer; see SYSOUT writers
 ```
 
 Job identifiers count up from the highest `JOBnnnnn` directory in the work directory. The
@@ -480,6 +481,8 @@ is not listed. The generated statement for in-stream data without a DD is
 | `IEF285I   dsname disposition` | JESYSMSG | `KEPT`, `DELETED`, `CATALOGED`, `UNCATALOGED`, `PASSED`; deleting an existing dataset gives `UNCATALOGED` then `DELETED` |
 | `IEF212I jobname stepname ddname - DATA SET NOT FOUND` | JESYSMSG | `OLD`/`SHR` dataset missing |
 | `IEF253I jobname stepname ddname - DUPLICATE NAME ON DIRECT ACCESS VOLUME` | JESYSMSG | `NEW` dataset exists |
+| `JCB010I spool CLASS c - WRITTEN BY writer TO file` | JESYSMSG | A SYSOUT writer wrote the dataset |
+| `JCB011E spool CLASS c - NOT WRITTEN BY writer: reason` | JESYSMSG | A SYSOUT writer failed; the job result does not change |
 
 Steps after a true `JOB COND` test are not listed in `JESYSMSG`. With `DISP=(NEW,PASS,DELETE)`
 the dataset is passed even when the step ends abnormally, as on MVS 3.8j.
@@ -489,17 +492,51 @@ Other JCL errors are reported as `JCL ERROR - text`; they are not modeled on MVS
 messages. Errors found by `expand` (and invalid `COND` or `RESTART`) stop the job before it
 starts.
 
+### SYSOUT writers
+
+After a job ends, SYSOUT datasets can be passed to writers by output class, as JES passes them
+to printers: for example, the `pdf` writer of
+[lineprinter-pdf](https://github.com/naofum/lineprinter-pdf) prints them as line printer PDF
+on green bar or custom forms. The routing file is given with `--sysout FILE`:
+
+```properties
+# Jars or directories with writers, separated by commas, relative to this file
+classpath  = tools/lineprinter-pdf-0.1.0-all.jar
+# Output class A is printed as PDF, with a Japanese font and the channels of FCB=STD1
+A.writer   = pdf
+A.font     = fonts/ipag.ttf
+A.fcb.STD1 = 1:1,12:60
+# Settings for every class with a writer
+*.paper    = 15x11in
+```
+
+| Key | Meaning |
+|---|---|
+| `classpath` | Jars or directories with writers, found with `java.util.ServiceLoader` |
+| `CLASS.writer` | The writer of an output class (`A`-`Z`, `0`-`9`); classes without one stay in the spool only |
+| `CLASS.key`, `*.key` | Settings of the writer for one class, or for all classes unless the class sets them; paths are relative to the routing file |
+
+- `SYSOUT=*` and output without a DD statement (`<step>.SYSOUT`, `STDOUT`, `STDERR`)
+  have the class of `MSGCLASS` on the `JOB` statement (default `A`). `JESJCL`,
+  `JESMSGLG`, and `JESYSMSG` are not passed to writers.
+- Empty datasets are skipped. The spool files are kept; writers write files of their own,
+  usually `<spool file>.<extension>`.
+- Writers get the DD parameters (`FCB`, `FORMS`, `COPIES`, ...), the record format and
+  length of the DD statement, and the charset of the records. A writer implements
+  `io.github.naofum.jcobol.jcl.exec.SysoutWriter`; embedding code passes a `SysoutOutput`
+  to the `JobRunner` constructor.
+
 ## Command line
 
 ```text
 jcobol job run    JOB.jcl [--datasets DIR] [--work DIR] [--proclib DIR]... [--programs DIR]...
-                  [--commands FILE] [--legacy]
+                  [--commands FILE] [--sysout FILE] [--legacy]
 jcobol job expand JOB.jcl [--proclib DIR]...
 ```
 
 - `run` prints `JESMSGLG` and `JESYSMSG` and exits with the highest step return code (capped
   at 254), or 255 for a JCL error or an abnormal end. The full codes are in the job log.
-  Defaults: `--datasets datasets`, `--work work`. `--commands` registers external commands.
+  Defaults: `--datasets datasets`, `--work work`. `--commands` registers external commands. `--sysout` routes SYSOUT to writers.
   `--legacy` writes in-stream data in CP932.
 - `expand` prints the expanded JCL, like `TYPRUN=SCAN`.
 

@@ -23,6 +23,7 @@ import io.github.naofum.jcobol.jcl.JclStep;
 import io.github.naofum.jcobol.jcl.ProcedureLibrary;
 import io.github.naofum.jcobol.jcl.exec.CobolProgramLauncher;
 import io.github.naofum.jcobol.jcl.exec.CommandLauncher;
+import io.github.naofum.jcobol.jcl.exec.SysoutOutput;
 import io.github.naofum.jcobol.jcl.exec.JobResult;
 import io.github.naofum.jcobol.jcl.exec.JobRunner;
 import io.github.naofum.jcobol.jcl.exec.ProgramLauncher;
@@ -101,6 +102,12 @@ public final class JobCommand implements Runnable {
         private Path commands;
 
         @Option(
+                names = "--sysout",
+                paramLabel = "FILE",
+                description = "SYSOUT routing: writers (such as PDF) by output class, run after the job")
+        private Path sysout;
+
+        @Option(
                 names = "--legacy",
                 description = "Use CP932 for record data such as in-stream data")
         private boolean legacy;
@@ -121,7 +128,8 @@ public final class JobCommand implements Runnable {
                     launchers.add(CommandLauncher.load(commands));
                 }
                 launchers.add(new Utilities());
-                JobResult result = new JobRunner(options, launchers).run(expanded);
+                SysoutOutput output = sysout == null ? SysoutOutput.none() : SysoutOutput.load(sysout);
+                JobResult result = new JobRunner(options, launchers, output).run(expanded);
                 for (String log : List.of("JESMSGLG", "JESYSMSG")) {
                     Files.readAllLines(result.directory().resolve(log), StandardCharsets.UTF_8)
                             .forEach(System.out::println);

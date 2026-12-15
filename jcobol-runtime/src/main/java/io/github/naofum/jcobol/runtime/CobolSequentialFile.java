@@ -519,17 +519,25 @@ public final class CobolSequentialFile implements AutoCloseable {
     }
 
     /**
-     * Writes one line with BEFORE/AFTER ADVANCING spacing.
+     * Writes one line with BEFORE/AFTER ADVANCING spacing. AFTER ADVANCING moves the paper
+     * first and then prints the record; BEFORE ADVANCING prints the record first. Every record
+     * ends a line, so {@code n} lines of spacing add {@code n - 1} empty lines, and PAGE adds a
+     * line with a form feed.
+     *
+     * @param record the record
+     * @param lines the lines to advance
+     * @param before true for BEFORE ADVANCING, false for AFTER ADVANCING
+     * @param page true for ADVANCING PAGE
      */
     public void writeAdvancing(byte[] record, int lines, boolean before, boolean page) {
         Objects.requireNonNull(record, "record");
         if (lineSequential) {
             if (before) {
-                advance(lines, page);
                 writeLine(record);
+                advance(lines, page);
             } else {
-                writeLine(record);
                 advance(lines, page);
+                writeLine(record);
             }
             return;
         }
@@ -538,11 +546,11 @@ public final class CobolSequentialFile implements AutoCloseable {
         }
         try {
             if (before) {
-                advanceFixed(lines, page);
                 writeFixed(record);
+                advanceFixed(lines, page);
             } else {
-                writeFixed(record);
                 advanceFixed(lines, page);
+                writeFixed(record);
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot write file: " + path, e);

@@ -60,6 +60,8 @@ public final class JobRunner {
     private static final int MAX_RETURN_CODE = 0xFFF;
     private static final Pattern JOB_DIRECTORY = Pattern.compile("(?:.+\\.)?JOB([0-9]{5})");
     private static final int MAX_JOB_NUMBER = 99999;
+    private static final int TEMP_DELETE_ATTEMPTS = 10;
+    private static final long TEMP_DELETE_DELAY_MILLIS = 200;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH.mm.ss", Locale.ROOT);
     private static final Set<String> UNSUPPORTED_DD = Set.of("SUBSYS", "DDNAME");
 
@@ -100,16 +102,29 @@ public final class JobRunner {
 
     private final Options options;
     private final List<ProgramLauncher> launchers;
+    private final SysoutOutput sysoutOutput;
 
     /**
-     * Creates a runner.
+     * Creates a runner that leaves SYSOUT in the spool files.
      *
      * @param options the runner settings
      * @param launchers the program launchers, asked in order for each {@code EXEC PGM=}
      */
     public JobRunner(Options options, List<ProgramLauncher> launchers) {
+        this(options, launchers, SysoutOutput.none());
+    }
+
+    /**
+     * Creates a runner that passes SYSOUT datasets to writers by output class after each job.
+     *
+     * @param options the runner settings
+     * @param launchers the program launchers, asked in order for each {@code EXEC PGM=}
+     * @param sysoutOutput the writers of output classes
+     */
+    public JobRunner(Options options, List<ProgramLauncher> launchers, SysoutOutput sysoutOutput) {
         this.options = Objects.requireNonNull(options, "options");
         this.launchers = List.copyOf(launchers);
+        this.sysoutOutput = Objects.requireNonNull(sysoutOutput, "sysoutOutput");
     }
 
     /**
@@ -147,6 +162,21 @@ public final class JobRunner {
             List<String> lines) {
     }
 
+    /** What the output writers need to know about a spool file. */
+    private static final class Spool {
+        private final String stepName;
+        private final String ddName;
+        private JclOperands parameters = JclOperands.empty();
+        private String recordFormat;
+        private int recordLength;
+        private Charset charset = StandardCharsets.UTF_8;
+
+        Spool(String stepName, String ddName) {
+            this.stepName = stepName;
+            this.ddName = ddName;
+        }
+    }
+
     /** An allocation that cannot be satisfied; the message is an MVS-style job log line. */
     private static final class AllocationFailure extends Exception {
         private static final long serialVersionUID = 1L;
@@ -173,6 +203,7 @@ public final class JobRunner {
         private final List<Map<String, List<Allocation>>> stepAllocations = new ArrayList<>();
         private final Set<String> spoolNames = new HashSet<>();
         private final List<Path> sysout = new ArrayList<>();
+        private final Map<Path, Spool> spools = new LinkedHashMap<>();
         private final StepResult[] results;
         private String jobId;
         private Path directory;
@@ -297,8 +328,9 @@ public final class JobRunner {
                 log("IEF404I " + job.name() + " - ENDED - TIME=" + time());
             }
             log(String.format("$HASP395 %-8s ENDED", job.name()));
+            writeSysout();
             writeLogs();
-            DatasetStore.deleteRecursively(temp);
+            deleteTemporaryFiles();
             List<StepResult> list = new ArrayList<>();
             for (StepResult result : results) {
                 if (result != null) {
@@ -597,6 +629,11 @@ public final class JobRunner {
             if (parameters.contains("SYSOUT")) {
                 Path path = spool(steps.get(index), ddName);
                 Files.createFile(path);
+                Spool spool = spools.get(path);
+                spool.parameters = parameters;
+                spool.recordFormat = recordFormat;
+                spool.recordLength = recordLength;
+                spool.charset = options.dataCharset();
                 return new Allocation(AllocatedDd.Kind.SYSOUT, path, null, null, false, false,
                         recordFormat, recordLength, null);
             }
@@ -949,7 +986,72 @@ public final class JobRunner {
             }
             Path path = directory.resolve(unique);
             sysout.add(path);
+            spools.put(path, new Spool(stepName, ddName));
             return path;
+        }
+
+        /**
+         * Deletes the job's temporary files. On Windows, a process that was just stopped can
+         * hold its files for a moment, so deleting is retried; files that stay are left behind
+         * rather than failing a finished job.
+         */
+        private void deleteTemporaryFiles() {
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    DatasetStore.deleteRecursively(temp);
+                    return;
+                } catch (IOException e) {
+                    if (attempt == TEMP_DELETE_ATTEMPTS) {
+                        return;
+                    }
+                    try {
+                        Thread.sleep(TEMP_DELETE_DELAY_MILLIS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }
+
+        /** Passes the SYSOUT datasets that are not empty to the writers of their classes. */
+        private void writeSysout() {
+            if (sysoutOutput.isEmpty()) {
+                return;
+            }
+            String messageClass = job.parameters().value("MSGCLASS")
+                    .map(value -> JclOperands.subparameters(value).get(0)).filter(value -> !value.isEmpty())
+                    .orElse("A");
+            for (Map.Entry<Path, Spool> entry : spools.entrySet()) {
+                Path path = entry.getKey();
+                Spool spool = entry.getValue();
+                String sysoutClass = spool.parameters.value("SYSOUT")
+                        .map(value -> JclOperands.subparameters(value).get(0))
+                        .filter(value -> !value.isEmpty() && !value.equals("*"))
+                        .orElse(messageClass);
+                Optional<SysoutOutput.Route> route = sysoutOutput.route(sysoutClass);
+                try {
+                    if (route.isEmpty() || !Files.isRegularFile(path) || Files.size(path) == 0) {
+                        continue;
+                    }
+                } catch (IOException e) {
+                    continue;
+                }
+                SysoutWriter writer = route.get().writer();
+                String label = path.getFileName() + " CLASS " + sysoutClass;
+                String name = writer.name().toUpperCase(Locale.ROOT);
+                try {
+                    Path written = writer.write(new SysoutDataset(job.name(), jobId, spool.stepName, spool.ddName,
+                            sysoutClass, path, spool.recordFormat, spool.recordLength, spool.charset,
+                            spool.parameters), route.get().settings());
+                    if (written != null) {
+                        Path shown = written.startsWith(directory) ? directory.relativize(written) : written;
+                        system("JCB010I " + label + " - WRITTEN BY " + name + " TO " + shown);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    system("JCB011E " + label + " - NOT WRITTEN BY " + name + ": " + e.getMessage());
+                }
+            }
         }
 
         /**

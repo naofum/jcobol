@@ -17,7 +17,7 @@ package io.github.naofum.jcobol.jcl.exec;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.Reader;
+import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -144,9 +144,9 @@ public final class CommandLauncher implements ProgramLauncher {
      */
     public static CommandLauncher load(Path file) throws IOException {
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        }
+        String text = Files.readString(file, StandardCharsets.UTF_8);
+        // Windows editors may start UTF-8 files with a byte order mark.
+        properties.load(new StringReader(text.startsWith("\uFEFF") ? text.substring(1) : text));
         Path parent = file.toAbsolutePath().getParent();
         return new CommandLauncher(properties, parent, WINDOWS);
     }

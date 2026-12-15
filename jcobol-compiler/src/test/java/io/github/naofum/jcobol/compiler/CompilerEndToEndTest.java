@@ -4641,7 +4641,7 @@ class CompilerEndToEndTest {
 
         assertThat(run(result)).isEmpty();
         assertThat(Files.readAllLines(dataFile, StandardCharsets.UTF_8))
-                .containsExactly("A", "", "", "B", "C");
+                .containsExactly("", "A", "B", "", "C");
     }
 
     @Test

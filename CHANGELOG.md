@@ -6,6 +6,21 @@ All notable changes to JCOBOL are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- SYSOUT writers: after a job, SYSOUT datasets are passed by output class to writers found
+  with `ServiceLoader` (`SysoutWriter`, `SysoutDataset`, `SysoutSettings`,
+  `SysoutOutput`), configured with `jcobol job run --sysout FILE`. The `pdf` writer of
+  lineprinter-pdf prints them as line printer PDF.
+
+### Fixed
+
+- `WRITE ... AFTER ADVANCING` moved the paper after the record instead of before it, and
+  `BEFORE ADVANCING` the other way round.
+- Properties files (`--commands`, `--sysout`) that start with a UTF-8 byte order mark.
+- A job failed when Windows still held files of a just-stopped process at job end; deleting
+  the temporary files is now retried and never fails the job.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
