@@ -110,6 +110,7 @@ A job may contain up to 255 steps after expansion.
 | Concatenation (unnamed DD after a named DD) | Supported for input: the parts are copied, streaming, into one work file in the order of the DD statements. Parts with another record format are converted to the format of the first DD, as the access method presents them. |
 | `UNIT`, `VOL`, `SPACE`, `LABEL`, `RETPD`, `EXPDT` | Accepted and ignored, except that directory blocks in `SPACE=(TRK,(p,s,dir))` or `DSNTYPE=PDS`/`LIBRARY` make a new dataset a PDS |
 | No `DSN`, `*`, `DUMMY`, or `SYSOUT` | A new temporary dataset |
+| `FCB`, `FORMS`, `COPIES`, `DEST`, `UCS`, `CHARS`, `OUTLIM`, and other output parameters | Accepted and not interpreted by the runner; programs and output writers read them from `AllocatedDd.parameters()` (or `parameter(key)`, `sysoutClass()`) |
 | `SUBSYS`, `DDNAME`, `UNIT=AFF`, `VOL=REF` | Not supported (error) |
 
 Special DD names: `STEPLIB` and `JOBLIB` (program libraries), `SYSIN` (standard input),

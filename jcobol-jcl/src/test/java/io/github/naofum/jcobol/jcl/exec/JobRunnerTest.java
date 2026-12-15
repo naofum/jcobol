@@ -344,6 +344,36 @@ class JobRunnerTest {
     }
 
     @Test
+    void acceptsPrinterParametersAndPassesThemToPrograms() throws IOException {
+        Map<String, AllocatedDd> seen = new HashMap<>();
+        programs.put("SHOWDD", context -> {
+            seen.putAll(context.dds());
+            return 0;
+        });
+
+        JobResult result = run(
+                "//MYJOB JOB",
+                "//S1 EXEC PGM=SHOWDD",
+                "//SYSPRINT DD SYSOUT=(A,,STD1),FCB=STD3,FORMS=GREEN,COPIES=2,",
+                "//            DEST=LOCAL,UCS=PN,CHARS=GT15",
+                "//IN DD DUMMY",
+                "//   DD DUMMY,LRECL=80");
+
+        assertThat(result.steps()).extracting(StepResult::status).containsExactly(StepResult.Status.EXECUTED);
+        AllocatedDd sysprint = seen.get("SYSPRINT");
+        assertThat(sysprint.kind()).isEqualTo(AllocatedDd.Kind.SYSOUT);
+        assertThat(sysprint.sysoutClass()).hasValue("A");
+        assertThat(sysprint.parameter("FCB")).hasValue("STD3");
+        assertThat(sysprint.parameter("FORMS")).hasValue("GREEN");
+        assertThat(sysprint.parameter("COPIES")).hasValue("2");
+        assertThat(sysprint.parameter("DEST")).hasValue("LOCAL");
+        assertThat(sysprint.parameter("CHARS")).hasValue("GT15");
+        assertThat(sysprint.parameter("NOSUCH")).isEmpty();
+        assertThat(seen.get("IN").sysoutClass()).isEmpty();
+        assertThat(seen.get("IN").parameters().positional()).containsExactly("DUMMY");
+    }
+
+    @Test
     void labelsProcedureStepsAndPassesDdsToPrograms() throws IOException {
         Map<String, List<String>> seen = new HashMap<>();
         programs.put("SHOW", context -> {

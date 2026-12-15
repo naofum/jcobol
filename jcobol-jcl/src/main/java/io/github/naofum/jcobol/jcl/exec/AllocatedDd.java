@@ -15,9 +15,12 @@
  */
 package io.github.naofum.jcobol.jcl.exec;
 
+import io.github.naofum.jcobol.jcl.JclOperands;
+
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * A DD statement allocated for a running step.
@@ -32,6 +35,10 @@ import java.util.Objects;
  * @param append true when output is appended ({@code DISP=MOD} on an existing dataset)
  * @param datasetName the cataloged dataset name, or {@code null} for temporary datasets, in-stream
  *     data, DUMMY, SYSOUT, and concatenations
+ * @param parameters the parameters of the DD statement after procedure overrides, as coded; for a
+ *     concatenation, those of the first DD statement. Parameters that the runner does not use,
+ *     such as {@code FCB}, {@code FORMS}, {@code COPIES}, or {@code DEST} on a SYSOUT DD, are kept
+ *     here for programs and output writers.
  */
 public record AllocatedDd(
         String name,
@@ -41,7 +48,8 @@ public record AllocatedDd(
         int recordLength,
         List<String> lines,
         boolean append,
-        String datasetName) {
+        String datasetName,
+        JclOperands parameters) {
 
     /** What a DD statement refers to. */
     public enum Kind {
@@ -60,6 +68,7 @@ public record AllocatedDd(
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(parameters, "parameters");
         lines = lines == null ? null : List.copyOf(lines);
     }
 
@@ -70,5 +79,24 @@ public record AllocatedDd(
      */
     public boolean dummy() {
         return kind == Kind.DUMMY;
+    }
+
+    /**
+     * A keyword parameter of the DD statement, as coded.
+     *
+     * @param key the keyword, such as {@code FCB} or {@code FORMS}
+     * @return its value, or empty when the DD statement does not code it
+     */
+    public Optional<String> parameter(String key) {
+        return parameters.value(key);
+    }
+
+    /**
+     * The output class of a SYSOUT DD statement: the first subparameter of {@code SYSOUT=}.
+     *
+     * @return the class, such as {@code A} or {@code *}, or empty for other DD statements
+     */
+    public Optional<String> sysoutClass() {
+        return parameters.value("SYSOUT").map(value -> JclOperands.subparameters(value).get(0));
     }
 }

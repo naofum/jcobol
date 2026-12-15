@@ -392,7 +392,7 @@ public final class JobRunner {
                     for (JclDd.Part part : dd.parts()) {
                         parts.add(allocate(index, dd.name(), part));
                     }
-                    dds.put(dd.name(), combine(dd.name(), parts));
+                    dds.put(dd.name(), combine(dd.name(), dd.parameters(), parts));
                 }
             } catch (AllocationFailure | JclException failure) {
                 undo(allocations);
@@ -799,13 +799,14 @@ public final class JobRunner {
             }
         }
 
-        private AllocatedDd combine(String ddName, List<Allocation> parts) throws IOException {
+        private AllocatedDd combine(String ddName, JclOperands parameters, List<Allocation> parts)
+                throws IOException {
             Allocation first = parts.get(0);
             if (parts.size() == 1) {
                 Dataset dataset = first.dataset();
                 String datasetName = dataset != null && !dataset.temporary() ? dataset.key() : null;
                 return new AllocatedDd(ddName, first.kind(), first.programPath(), first.recordFormat(),
-                        first.recordLength(), first.lines(), first.append(), datasetName);
+                        first.recordLength(), first.lines(), first.append(), datasetName, parameters);
             }
             Path path = tempFile("concat");
             Files.createFile(path);
@@ -826,7 +827,7 @@ public final class JobRunner {
                 }
             }
             return new AllocatedDd(ddName, AllocatedDd.Kind.DATASET, path, first.recordFormat(),
-                    first.recordLength(), inStream ? lines : null, false, null);
+                    first.recordLength(), inStream ? lines : null, false, null, parameters);
         }
 
         /**
