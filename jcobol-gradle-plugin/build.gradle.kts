@@ -16,6 +16,7 @@
 
 plugins {
     `java-gradle-plugin`
+    id("com.gradle.plugin-publish")
 }
 
 dependencies {
