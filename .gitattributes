@@ -14,3 +14,5 @@ gradlew.bat text eol=crlf
 *.cbl text eol=lf
 *.class binary
 *.jar binary
+tools/mvs/cases/*.jcl text eol=lf
+tools/mvs/cases/*.expected text eol=lf

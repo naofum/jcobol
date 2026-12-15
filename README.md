@@ -16,6 +16,7 @@ The project is aimed at practical migration of batch and CICS-style workloads, n
 | Runtime | Generated Java + JVM bytecode, `CobolRuntime` program loader, COBOL `CALL`/`CANCEL` |
 | SQL | Embedded `EXEC SQL` through JDBC (SELECT, DML, cursors, dynamic SQL, SQLCA, `WHENEVER`, DB2/Oracle SQLCODE dialects) |
 | CICS | `EXEC CICS` JSON request handler on Jakarta Servlet, containers, `LINK`/`XCTL`, TS queues, ABEND handling, `SYNCPOINT`, sessions |
+| JCL | Local MVS-compatible job runner: procedures, symbolic parameters, `COND`, `DISP`, GDG, `IEBGENER`, `IDCAMS` and `DFSORT` subsets, external commands and `BPXBATCH`, checked against MVS 3.8j |
 | Tooling | CLI, Gradle plugin, incremental builds, build cache, source maps, JSR-45 SMAP, text/HTML listings, cross-references |
 | Verification | NIST COBOL85 subset tests, GnuCOBOL differential tests, JMH benchmarks |
 
@@ -88,6 +89,18 @@ Compile a program and inspect compiler artifacts:
     --xref build/hello/HELLO.xref"
 ```
 
+Run a JCL job (procedures from `--proclib`, compiled programs from `--programs`):
+
+```bash
+./gradlew :jcobol-cli:run --args="job run JOB.jcl --datasets datasets --work work \
+    --programs build/hello"
+./gradlew :jcobol-cli:run --args="job expand JOB.jcl"
+```
+
+Each run writes `JESJCL`, `JESMSGLG`, `JESYSMSG`, and SYSOUT files under `work/<job>.<jobid>/`.
+See the [JCL job runner](docs/jcl.md) for the supported JCL, dataset mapping, utilities, and
+external commands.
+
 ### CICS browser demo
 
 A self-contained Jetty demo is available in [`examples/cics`](examples/cics/README.md):
@@ -133,6 +146,7 @@ See [`docs/nist.md`](docs/nist.md) for methodology and reproduction commands. A 
 - [NIST COBOL85 results](docs/nist.md)
 - [Compiler and Gradle tools](docs/compiler-tools.md)
 - [Japanese text and encoding](docs/japanese-encoding.md)
+- [JCL job runner](docs/jcl.md) and its [MVS 3.8j differential tests](tools/mvs/README.md)
 - [CICS browser demo](examples/cics/README.md)
 
 ## Build and test
@@ -220,13 +234,15 @@ jcobol-compiler/       COBOL lexer/parser/analyzer/code generator
 jcobol-runtime/        JVM runtime (COBOL programs, SQL, CICS JSON profile)
 jcobol-encoding/       UTF-8 / CP932 / national character support
 jcobol-cics-servlet/   Jakarta Servlet adapter
-jcobol-cli/            Command-line compiler and runner
+jcobol-jcl/            JCL job runner and utilities (IEBGENER, IDCAMS, SORT)
+jcobol-cli/            Command-line compiler, runner, and JCL job commands
 jcobol-gradle-plugin/  Gradle integration
 jcobol-benchmarks/     JMH benchmarks
 examples/              COBOL and CICS examples
 config/checkstyle/     Checkstyle configuration
 tools/nist/            NIST test runner
 tools/gnucobol/        GnuCOBOL differential test runner
+tools/mvs/             JCL differential tests recorded on MVS 3.8j (TK5)
 ```
 
 ## Current limitations
@@ -238,6 +254,7 @@ tools/gnucobol/        GnuCOBOL differential test runner
 - No multi-row fetch/rowset or exhaustive vendor-specific SQL support.
 - NIST results are not an official certification; excluded tests are documented in [`docs/nist.md`](docs/nist.md).
 - Production concerns such as distributed transactions, clustering, and a full observability stack remain future work.
+- The JCL runner is for local development and testing: MVS-compatible JCL only (no z/OS `IF`, `SET`, `INCLUDE`, `JCLLIB`), no EBCDIC, datasets processed in memory, and one job at a time per dataset root. See [Known differences from MVS](docs/jcl.md#known-differences-from-mvs).
 
 ## Contributing
 
