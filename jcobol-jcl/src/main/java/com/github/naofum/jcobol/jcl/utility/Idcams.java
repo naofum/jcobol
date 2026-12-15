@@ -107,7 +107,27 @@ final class Idcams implements StepProgram {
         if (sysprint.isEmpty()) {
             return SEVERE;
         }
-        Session session = new Session(context);
+        try (java.io.BufferedWriter writer = sysprint.get().dummy() ? null : Files.newBufferedWriter(
+                sysprint.get().path(), StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND)) {
+            Lines out = new Lines(line -> {
+                if (writer != null) {
+                    try {
+                        writer.write(line);
+                        writer.newLine();
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+            });
+            return run(context, out);
+        } catch (java.io.UncheckedIOException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static int run(StepContext context, Lines out) throws IOException {
+        Session session = new Session(context, out);
         session.out.add(String.format("%-66sTIME: %s        %s     PAGE %3d", "IDCAMS  SYSTEM SERVICES",
                 context.time().format(TIME), context.time().format(DATE), 1));
         session.out.add("");
@@ -120,11 +140,42 @@ final class Idcams implements StepProgram {
             session.execute(statements(inputLines(sysin.get(), context.dataCharset())));
         }
         session.out.add("IDC0002I IDCAMS PROCESSING COMPLETE. MAXIMUM CONDITION CODE WAS " + session.maxcc);
-        if (!sysprint.get().dummy()) {
-            Files.write(sysprint.get().path(), session.out, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        }
         return session.maxcc;
+    }
+
+    /**
+     * SYSPRINT lines, written as they are added so that a large {@code PRINT} does not stay in
+     * memory. {@link #size()} counts the lines added.
+     */
+    private static final class Lines extends java.util.AbstractList<String> {
+        private final java.util.function.Consumer<String> sink;
+        private int count;
+
+        Lines(java.util.function.Consumer<String> sink) {
+            this.sink = sink;
+        }
+
+        @Override
+        public boolean add(String line) {
+            sink.accept(line);
+            count++;
+            return true;
+        }
+
+        @Override
+        public void add(int index, String line) {
+            add(line);
+        }
+
+        @Override
+        public String get(int index) {
+            throw new UnsupportedOperationException("SYSPRINT lines are not kept");
+        }
+
+        @Override
+        public int size() {
+            return count;
+        }
     }
 
     private static List<String> inputLines(AllocatedDd sysin, Charset charset) throws IOException {
@@ -195,13 +246,14 @@ final class Idcams implements StepProgram {
 
         private final StepContext context;
         private final DatasetStore store;
-        private final List<String> out = new ArrayList<>();
+        private final Lines out;
         private int lastcc;
         private int maxcc;
         private boolean stopped;
 
-        Session(StepContext context) {
+        Session(StepContext context, Lines out) {
             this.context = context;
+            this.out = out;
             this.store = context.datasets() != null
                     ? context.datasets()
                     : new DatasetStore(Path.of("datasets"));
@@ -318,7 +370,8 @@ final class Idcams implements StepProgram {
             }
             String operands = text.substring(Math.min(text.length(), text.indexOf(' ') < 0
                     ? text.length() : text.indexOf(' '))).trim();
-            List<String> messages = new ArrayList<>();
+            out.add("");
+            Lines messages = new Lines(out::add);
             int code;
             try {
                 code = switch (verb) {
@@ -334,13 +387,17 @@ final class Idcams implements StepProgram {
                 messages.add("JCOBOL IDCAMS ERROR: " + e.getMessage());
                 code = ERROR;
             }
-            finish(messages, code);
+            end(messages.size() > 0, code);
         }
 
         private void finish(List<String> messages, int code) {
             out.add("");
             out.addAll(messages);
-            if (!messages.isEmpty()) {
+            end(!messages.isEmpty(), code);
+        }
+
+        private void end(boolean messages, int code) {
+            if (messages) {
                 out.add("");
             }
             out.add(code >= ERROR
@@ -527,63 +584,71 @@ final class Idcams implements StepProgram {
             List<AmsSyntax.Parameter> parameters = AmsSyntax.parse(operands);
             Data input = data(parameters, "INFILE", "INDATASET", messages);
             Data output = data(parameters, "OUTFILE", "OUTDATASET", messages);
-            List<byte[]> records = select(input, parameters);
             boolean replace = AmsSyntax.has(parameters, "REPLACE");
-            int written = 0;
+            long written = 0;
             int errors = 0;
-            if (output.keySequenced()) {
-                try (CobolIndexedFile file = new CobolIndexedFile(
-                        output.path().toString(), output.recordLength(), output.keyOffset(), output.keyLength())) {
-                    String status = file.openIO();
-                    if (!status.startsWith("0")) {
-                        throw new Failure("JCOBOL IDCAMS: CANNOT OPEN " + output.name() + " - FILE STATUS " + status);
-                    }
-                    byte[] last = null;
-                    for (byte[] record : records) {
-                        byte[] fixed = Records.fixed(record, output.recordLength());
-                        byte[] key = Arrays.copyOfRange(fixed, output.keyOffset(),
-                                output.keyOffset() + output.keyLength());
-                        if (last != null && Arrays.compareUnsigned(key, last) <= 0) {
-                            messages.add("IDC3302I  ACTION ERROR ON " + output.name());
-                            messages.add("IDC3314I **RECORD X'" + hex(key) + "'   OUT OF SEQUENCE");
-                            errors++;
-                            continue;
+            try (SortStreams.Source records = select(input, parameters)) {
+                if (output.keySequenced()) {
+                    try (CobolIndexedFile file = new CobolIndexedFile(
+                            output.path().toString(), output.recordLength(), output.keyOffset(), output.keyLength())) {
+                        String status = file.openIO();
+                        if (!status.startsWith("0")) {
+                            throw new Failure("JCOBOL IDCAMS: CANNOT OPEN " + output.name()
+                                    + " - FILE STATUS " + status);
                         }
-                        last = key;
-                        if (file.write(fixed)) {
-                            written++;
-                        } else if (replace && file.rewrite(fixed)) {
-                            written++;
-                        } else {
-                            messages.add("IDC3302I  ACTION ERROR ON " + output.name());
-                            messages.add("IDC3308I **DUPLICATE RECORD X'" + hex(key) + "'");
-                            errors++;
+                        byte[] last = null;
+                        for (byte[] record = records.next(); record != null; record = records.next()) {
+                            byte[] fixed = Records.fixed(record, output.recordLength());
+                            byte[] key = Arrays.copyOfRange(fixed, output.keyOffset(),
+                                    output.keyOffset() + output.keyLength());
+                            if (last != null && Arrays.compareUnsigned(key, last) <= 0) {
+                                messages.add("IDC3302I  ACTION ERROR ON " + output.name());
+                                messages.add("IDC3314I **RECORD X'" + hex(key) + "'   OUT OF SEQUENCE");
+                                errors++;
+                                continue;
+                            }
+                            last = key;
+                            if (file.write(fixed)) {
+                                written++;
+                            } else if (replace && file.rewrite(fixed)) {
+                                written++;
+                            } else {
+                                messages.add("IDC3302I  ACTION ERROR ON " + output.name());
+                                messages.add("IDC3308I **DUPLICATE RECORD X'" + hex(key) + "'");
+                                errors++;
+                            }
                         }
                     }
+                } else if (output.entrySequenced()) {
+                    try (Records.Writer writer = Records.create(output.path(), "F", output.recordLength(), true)) {
+                        written = Records.copy(records, writer);
+                    }
+                } else {
+                    written = writeSequential(input, output, records);
                 }
-            } else if (output.entrySequenced()) {
-                List<byte[]> fixed = new ArrayList<>();
-                records.forEach(record -> fixed.add(Records.fixed(record, output.recordLength())));
-                Records.write(output.path(), fixed, "F", output.recordLength(), true);
-                written = records.size();
-            } else {
-                writeSequential(input, output, records);
-                written = records.size();
             }
             messages.add("IDC0005I NUMBER OF RECORDS PROCESSED WAS " + written);
             return errors > 0 ? 8 : 0;
         }
 
-        private void writeSequential(Data input, Data output, List<byte[]> records) throws IOException {
+        private long writeSequential(Data input, Data output, SortStreams.Source records) throws IOException {
             AllocatedDd dd = output.dd();
             if (dd != null && dd.dummy()) {
-                return;
+                long count = 0;
+                while (records.next() != null) {
+                    count++;
+                }
+                return count;
             }
             if (dd != null && dd.kind() == AllocatedDd.Kind.SYSOUT) {
-                List<byte[]> lines = new ArrayList<>();
-                records.forEach(record -> lines.add(Records.stripTrailing(record)));
-                Records.write(output.path(), lines, null, 0, true);
-                return;
+                long count = 0;
+                try (Records.Writer writer = Records.create(output.path(), null, 0, true)) {
+                    for (byte[] record = records.next(); record != null; record = records.next()) {
+                        writer.write(Records.stripTrailing(record));
+                        count++;
+                    }
+                }
+                return count;
             }
             String format = output.recordFormat();
             int length = output.recordLength();
@@ -598,7 +663,9 @@ final class Idcams implements StepProgram {
                     }
                 }
             }
-            Records.write(output.path(), records, format, length, dd != null && dd.append());
+            try (Records.Writer writer = Records.create(output.path(), format, length, dd != null && dd.append())) {
+                return Records.copy(records, writer);
+            }
         }
 
         private int print(String operands, List<String> messages) throws IOException, Failure {
@@ -606,89 +673,131 @@ final class Idcams implements StepProgram {
             Data input = data(parameters, "INFILE", "INDATASET", messages);
             String format = AmsSyntax.has(parameters, "CHARACTER") ? "CHARACTER"
                     : AmsSyntax.has(parameters, "HEX") ? "HEX" : "DUMP";
-            List<byte[]> records = select(input, parameters);
             int skip = AmsSyntax.find(parameters, "SKIP").map(parameter -> number(parameter.value())).orElse(0);
             messages.add("LISTING OF DATA SET -" + (input.name() != null ? input.name() : input.dd().name()));
             messages.add("");
-            int number = skip;
-            for (byte[] record : records) {
-                number++;
-                if (input.keySequenced()) {
-                    byte[] key = Arrays.copyOfRange(record, input.keyOffset(),
-                            Math.min(record.length, input.keyOffset() + input.keyLength()));
-                    messages.add("KEY OF RECORD - " + printable(key));
-                } else if (input.entrySequenced()) {
-                    messages.add("RBA OF RECORD - " + (long) (number - 1) * input.recordLength());
-                } else {
-                    messages.add("RECORD SEQUENCE NUMBER - " + number);
+            long number = skip;
+            long printed = 0;
+            try (SortStreams.Source records = select(input, parameters)) {
+                for (byte[] record = records.next(); record != null; record = records.next()) {
+                    number++;
+                    printed++;
+                    if (input.keySequenced()) {
+                        byte[] key = Arrays.copyOfRange(record, input.keyOffset(),
+                                Math.min(record.length, input.keyOffset() + input.keyLength()));
+                        messages.add("KEY OF RECORD - " + printable(key));
+                    } else if (input.entrySequenced()) {
+                        messages.add("RBA OF RECORD - " + (long) (number - 1) * input.recordLength());
+                    } else {
+                        messages.add("RECORD SEQUENCE NUMBER - " + number);
+                    }
+                    switch (format) {
+                        case "CHARACTER" -> chunks(printable(record), LINE, messages);
+                        case "HEX" -> chunks(hex(record), LINE, messages);
+                        default -> dump(record, messages);
+                    }
+                    messages.add("");
                 }
-                switch (format) {
-                    case "CHARACTER" -> chunks(printable(record), LINE, messages);
-                    case "HEX" -> chunks(hex(record), LINE, messages);
-                    default -> dump(record, messages);
-                }
-                messages.add("");
             }
-            messages.add("IDC0005I NUMBER OF RECORDS PROCESSED WAS " + records.size());
+            messages.add("IDC0005I NUMBER OF RECORDS PROCESSED WAS " + printed);
             return 0;
         }
 
-        /** The records of the input after FROMKEY, TOKEY, SKIP, and COUNT. */
-        private List<byte[]> select(Data input, List<AmsSyntax.Parameter> parameters) throws IOException, Failure {
-            List<byte[]> all = read(input);
+        /** The records of the input after FROMKEY, TOKEY, SKIP, and COUNT, read as needed. */
+        private SortStreams.Source select(Data input, List<AmsSyntax.Parameter> parameters)
+                throws IOException, Failure {
             byte[] from = AmsSyntax.find(parameters, "FROMKEY")
                     .map(parameter -> AmsSyntax.bytes(parameter.value(), context.dataCharset())).orElse(null);
             byte[] to = AmsSyntax.find(parameters, "TOKEY")
                     .map(parameter -> AmsSyntax.bytes(parameter.value(), context.dataCharset())).orElse(null);
-            int skip = AmsSyntax.find(parameters, "SKIP").map(parameter -> number(parameter.value())).orElse(0);
-            int count = AmsSyntax.find(parameters, "COUNT").map(parameter -> number(parameter.value()))
-                    .orElse(Integer.MAX_VALUE);
-            List<byte[]> result = new ArrayList<>();
-            int skipped = 0;
-            for (byte[] record : all) {
-                if (input.keySequenced() && (from != null || to != null)) {
-                    byte[] key = Arrays.copyOfRange(record, input.keyOffset(), input.keyOffset() + input.keyLength());
-                    if (from != null && comparePrefix(key, from) < 0) {
-                        continue;
+            long skip = AmsSyntax.find(parameters, "SKIP").map(parameter -> number(parameter.value())).orElse(0);
+            long count = AmsSyntax.find(parameters, "COUNT").map(parameter -> (long) number(parameter.value()))
+                    .orElse(Long.MAX_VALUE);
+            boolean keyed = input.keySequenced() && (from != null || to != null);
+            SortStreams.Source all = read(input);
+            return new SortStreams.Source() {
+                private long skipped;
+                private long returned;
+                private boolean done;
+
+                @Override
+                public byte[] next() throws IOException {
+                    while (!done) {
+                        if (returned >= count) {
+                            done = true;
+                            break;
+                        }
+                        byte[] record = all.next();
+                        if (record == null) {
+                            done = true;
+                            break;
+                        }
+                        if (keyed) {
+                            byte[] key = Arrays.copyOfRange(record, input.keyOffset(),
+                                    input.keyOffset() + input.keyLength());
+                            if (from != null && comparePrefix(key, from) < 0) {
+                                continue;
+                            }
+                            if (to != null && comparePrefix(key, to) > 0) {
+                                done = true;
+                                break;
+                            }
+                        }
+                        if (skipped < skip) {
+                            skipped++;
+                            continue;
+                        }
+                        returned++;
+                        return record;
                     }
-                    if (to != null && comparePrefix(key, to) > 0) {
-                        break;
-                    }
+                    return null;
                 }
-                if (skipped < skip) {
-                    skipped++;
-                    continue;
+
+                @Override
+                public void close() throws IOException {
+                    all.close();
                 }
-                if (result.size() >= count) {
-                    break;
-                }
-                result.add(record);
-            }
-            return result;
+            };
         }
 
-        private List<byte[]> read(Data input) throws IOException, Failure {
+        private SortStreams.Source read(Data input) throws IOException, Failure {
             if (input.dd() != null && input.dd().dummy()) {
-                return List.of();
+                return SortStreams.of(List.of());
             }
             if (input.keySequenced()) {
-                List<byte[]> records = new ArrayList<>();
-                try (CobolIndexedFile file = new CobolIndexedFile(
-                        input.path().toString(), input.recordLength(), input.keyOffset(), input.keyLength())) {
-                    String status = file.openInput();
-                    if (!status.startsWith("0")) {
-                        throw new Failure("JCOBOL IDCAMS: CANNOT OPEN " + input.name() + " - FILE STATUS " + status);
-                    }
-                    for (byte[] record = file.readNext(); record != null; record = file.readNext()) {
-                        records.add(record);
-                    }
+                CobolIndexedFile file = new CobolIndexedFile(
+                        input.path().toString(), input.recordLength(), input.keyOffset(), input.keyLength());
+                String status = file.openInput();
+                if (!status.startsWith("0")) {
+                    file.close();
+                    throw new Failure("JCOBOL IDCAMS: CANNOT OPEN " + input.name() + " - FILE STATUS " + status);
                 }
-                return records;
-            }
-            return Records.read(input.path(), input.entrySequenced() ? "F" : input.recordFormat(),
-                    input.recordLength());
-        }
+                return new SortStreams.Source() {
+                    @Override
+                    public byte[] next() {
+                        return file.readNext();
+                    }
 
+                    @Override
+                    public void close() {
+                        file.close();
+                    }
+                };
+            }
+            Records.Reader reader = Records.open(input.path(), input.entrySequenced() ? "F" : input.recordFormat(),
+                    input.recordLength());
+            return new SortStreams.Source() {
+                @Override
+                public byte[] next() throws IOException {
+                    return reader.next();
+                }
+
+                @Override
+                public void close() throws IOException {
+                    reader.close();
+                }
+            };
+        }
         private Data data(List<AmsSyntax.Parameter> parameters, String file, String dataset, List<String> messages)
                 throws Failure {
             Optional<AmsSyntax.Parameter> byFile = AmsSyntax.find(parameters, file);

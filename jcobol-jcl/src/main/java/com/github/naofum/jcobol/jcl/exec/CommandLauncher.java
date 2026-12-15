@@ -16,6 +16,7 @@
 package com.github.naofum.jcobol.jcl.exec;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -279,14 +280,10 @@ public final class CommandLauncher implements ProgramLauncher {
 
         Path work = workDirectory(context);
         Path input = Files.createTempFile(work, "stdin", ".txt");
-        StringBuilder text = new StringBuilder();
-        if (stdin.isPresent() && !stdin.get().dummy()) {
-            for (String line : lines(stdin.get(), context)) {
-                text.append(line).append(System.lineSeparator());
-            }
-        }
         Charset encoding = encoding(name, context);
-        Files.write(input, text.toString().getBytes(encoding));
+        if (stdin.isPresent() && !stdin.get().dummy()) {
+            writeLines(stdin.get(), context, input, encoding);
+        }
         builder.redirectInput(input.toFile());
         Output stdout = output(context, "STDOUT", work, encoding);
         Output stderr = output(context, "STDERR", work, encoding);
@@ -424,6 +421,26 @@ public final class CommandLauncher implements ProgramLauncher {
         return files;
     }
 
+    /** Writes the records of a DD as text lines in {@code encoding}, one record at a time. */
+    private static void writeLines(AllocatedDd dd, StepContext context, Path target, Charset encoding)
+            throws IOException {
+        try (java.io.BufferedWriter writer = Files.newBufferedWriter(target, encoding)) {
+            if (dd.lines() != null) {
+                for (String line : dd.lines()) {
+                    writer.write(line);
+                    writer.write(System.lineSeparator());
+                }
+                return;
+            }
+            try (Records.Reader reader = Records.open(dd)) {
+                for (byte[] record = reader.next(); record != null; record = reader.next()) {
+                    writer.write(new String(record, context.dataCharset()));
+                    writer.write(System.lineSeparator());
+                }
+            }
+        }
+    }
+
     private static List<String> lines(AllocatedDd dd, StepContext context) throws IOException {
         if (dd.lines() != null) {
             return dd.lines();
@@ -530,32 +547,43 @@ public final class CommandLauncher implements ProgramLauncher {
                 return;
             }
             try {
-                byte[] bytes = Files.readAllBytes(temporary);
                 if (dd == null) {
-                    if (bytes.length == 0) {
+                    if (Files.size(temporary) == 0) {
                         return;
                     }
-                    byte[] text = convert(bytes, StandardCharsets.UTF_8);
                     Path spool = context.spool(name);
                     if (spool != null) {
-                        Files.write(spool, text);
+                        try (OutputStream out = Files.newOutputStream(spool)) {
+                            convert(out, StandardCharsets.UTF_8);
+                        }
                     } else {
-                        System.out.write(text);
+                        convert(System.out, StandardCharsets.UTF_8);
                         System.out.flush();
                     }
                     return;
                 }
                 boolean sysout = dd.kind() == AllocatedDd.Kind.SYSOUT;
-                byte[] data = convert(bytes, sysout ? StandardCharsets.UTF_8 : context.dataCharset());
-                Files.write(dd.path(), data, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                        sysout || dd.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+                try (OutputStream out = Files.newOutputStream(dd.path(), StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE,
+                        sysout || dd.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING)) {
+                    convert(out, sysout ? StandardCharsets.UTF_8 : context.dataCharset());
+                }
             } finally {
                 Files.deleteIfExists(temporary);
             }
         }
 
-        private byte[] convert(byte[] bytes, Charset target) {
-            return encoding.equals(target) ? bytes : new String(bytes, encoding).getBytes(target);
+        /** Copies the captured output to {@code out}, converting it from the process encoding. */
+        private void convert(OutputStream out, Charset target) throws IOException {
+            if (encoding.equals(target)) {
+                Files.copy(temporary, out);
+                return;
+            }
+            try (java.io.Reader reader = Files.newBufferedReader(temporary, encoding)) {
+                java.io.Writer writer = new java.io.OutputStreamWriter(out, target);
+                reader.transferTo(writer);
+                writer.flush();
+            }
         }
     }
 

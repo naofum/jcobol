@@ -106,6 +106,10 @@ public final class JobRunner {
         return new Run(job).run();
     }
 
+    /** One file of a concatenation, with its record attributes. */
+    private record Part(Path path, String recordFormat, int recordLength) {
+    }
+
     /** A dataset as known to the job. */
     private record Dataset(String key, String display, Path path, boolean temporary, String gdgBase) {
     }
@@ -717,12 +721,17 @@ public final class JobRunner {
                     recordLength = newest.get().recordLength();
                 }
             }
+            List<Part> parts = new ArrayList<>();
             for (int index = generations.size() - 1; index >= 0; index--) {
-                Path generation = store.path(DatasetStore.generationName(base, generations.get(index)));
+                String name = DatasetStore.generationName(base, generations.get(index));
+                Path generation = store.path(name);
                 if (Files.isRegularFile(generation)) {
-                    Files.write(path, Files.readAllBytes(generation), StandardOpenOption.APPEND);
+                    DatasetStore.Attributes attributes = store.attributes(name)
+                            .orElse(new DatasetStore.Attributes(recordFormat, recordLength));
+                    parts.add(new Part(generation, attributes.recordFormat(), attributes.recordLength()));
                 }
             }
+            concatenate(path, parts, recordFormat, recordLength);
             return new Allocation(AllocatedDd.Kind.DATASET, path, null, null, false, false,
                     recordFormat, recordLength, null);
         }
@@ -782,10 +791,14 @@ public final class JobRunner {
             Files.createFile(path);
             List<String> lines = new ArrayList<>();
             boolean inStream = true;
+            List<Part> files = new ArrayList<>();
             for (Allocation part : parts) {
-                if (Files.isRegularFile(part.programPath())) {
-                    Files.write(path, Files.readAllBytes(part.programPath()), StandardOpenOption.APPEND);
+                if (part.kind() != AllocatedDd.Kind.DUMMY && Files.isRegularFile(part.programPath())) {
+                    files.add(new Part(part.programPath(), part.recordFormat(), part.recordLength()));
                 }
+            }
+            concatenate(path, files, first.recordFormat(), first.recordLength());
+            for (Allocation part : parts) {
                 if (part.lines() == null) {
                     inStream = false;
                 } else {
@@ -794,6 +807,31 @@ public final class JobRunner {
             }
             return new AllocatedDd(ddName, AllocatedDd.Kind.DATASET, path, first.recordFormat(),
                     first.recordLength(), inStream ? lines : null, false, null);
+        }
+
+        /**
+         * Writes the parts of a concatenation to one file, streaming. Parts in the record format
+         * of the concatenation are copied as bytes; others are converted record by record, as the
+         * access method presents them to the program in the attributes of the first DD.
+         */
+        private void concatenate(Path target, List<Part> parts, String recordFormat, int recordLength)
+                throws IOException {
+            char family = Records.family(recordFormat, recordLength);
+            try (OutputStream out = Files.newOutputStream(target, StandardOpenOption.APPEND)) {
+                for (Part part : parts) {
+                    boolean same = Records.family(part.recordFormat(), part.recordLength()) == family
+                            && (family != 'F' || part.recordLength() == recordLength);
+                    if (same) {
+                        Files.copy(part.path(), out);
+                        continue;
+                    }
+                    out.flush();
+                    try (Records.Reader reader = Records.open(part.path(), part.recordFormat(), part.recordLength());
+                            Records.Writer writer = Records.create(target, recordFormat, recordLength, true)) {
+                        Records.copy(reader, writer);
+                    }
+                }
+            }
         }
 
         private void undo(Map<String, List<Allocation>> allocations) throws IOException {

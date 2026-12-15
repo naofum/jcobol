@@ -107,7 +107,7 @@ A job may contain up to 255 steps after expansion.
 | `SYSOUT=class` / `SYSOUT=*` | Supported: written to the job spool |
 | `DSN=*.stepname.ddname`, `*.stepname.procstep.ddname` | Supported: backward reference |
 | `DCB=(RECFM=..,LRECL=..,BLKSIZE=..)`, or `RECFM=` and `LRECL=` directly | Recorded as dataset attributes (see [Record formats](#record-formats)); used by utilities and for in-stream data. `BLKSIZE` is ignored |
-| Concatenation (unnamed DD after a named DD) | Supported for input: the program reads a copy of all parts in order |
+| Concatenation (unnamed DD after a named DD) | Supported for input: the parts are copied, streaming, into one work file in the order of the DD statements. Parts with another record format are converted to the format of the first DD, as the access method presents them. |
 | `UNIT`, `VOL`, `SPACE`, `LABEL`, `RETPD`, `EXPDT` | Accepted and ignored, except that directory blocks in `SPACE=(TRK,(p,s,dir))` or `DSNTYPE=PDS`/`LIBRARY` make a new dataset a PDS |
 | No `DSN`, `*`, `DUMMY`, or `SYSOUT` | A new temporary dataset |
 | `SUBSYS`, `DDNAME`, `UNIT=AFF`, `VOL=REF` | Not supported (error) |
@@ -409,6 +409,15 @@ A DFSORT subset, for programs named `SORT`, `ICEMAN`, or `DFSORT`. Messages are 
 `ICE` messages in `SYSOUT`; errors end with RC 16. `SORTWKnn` and `SORTLIB` are allocated but
 not used.
 
+Records are processed as a stream. A sort keeps at most a fixed amount of record data in
+memory (system property `jcobol.sort.memory`, such as `-Djcobol.sort.memory=256M`; default
+64 MiB or a quarter of the maximum heap, whichever is smaller) and writes sorted runs to work
+files in the job's work directory, which are merged at the end (in several passes beyond 64
+runs) and deleted. `JCB010I SORT USED n WORK FILES` reports this. `COPY`, `MERGE`, `SUM`,
+`OUTREC`, and `OUTFIL` stream without work files. Only a reformatted fixed-length output
+without `LRECL` goes through a work file, to find the record length. `STOPAFT` counts the
+records accepted after `INCLUDE`/`OMIT`, as in DFSORT.
+
 | Statement | Support |
 |---|---|
 | `SORT FIELDS=(p,l,f,o,...)` / `FIELDS=(p,l,o,...),FORMAT=f` / `FIELDS=COPY` | Formats `CH`, `BI`, `FI`, `ZD`, `PD`; order `A`/`D`. The sort is stable. |
@@ -528,8 +537,12 @@ standardized language. Tests come from three sources:
   message instead of the MVS `IEB` messages.
 - A SYSOUT dataset written by a COBOL program through an `FD` holds the records as the
   program wrote them; only utilities write SYSOUT as text lines.
-- Concatenated DD statements are copied into one file before the step; output to a
-  concatenation goes to that copy.
+- Concatenated DD statements are copied into one work file before the step (streaming, so
+  this costs disk space, not memory); output to a concatenation goes to that copy.
+- Datasets are streamed by `IEBGENER`, `IDCAMS` (`REPRO`, `PRINT`), `SORT`, `SYSIN` for
+  `ACCEPT`, and external commands. In-stream data (`DD *`) is held in memory with the JCL, and
+  the JCOBOL runtime reads a sequential file into memory when a COBOL program opens it for
+  input.
 - GDG bases have only `LIMIT`; `NOSCRATCH`, `EMPTY`, and model DSCBs are not modeled. (MVS 3.8j
   needs a model DSCB in `DCB=` to create a generation; the runner does not.)
 - `SORT` follows DFSORT, not the OS/360 Sort/Merge of MVS 3.8j (which has no `INCLUDE`,

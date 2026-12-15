@@ -21,9 +21,9 @@ import com.github.naofum.jcobol.jcl.exec.StepContext;
 import com.github.naofum.jcobol.jcl.exec.StepProgram;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,41 +86,41 @@ final class Iebgener implements StepProgram {
             return 0;
         }
         if (to.kind() == AllocatedDd.Kind.SYSOUT) {
-            List<byte[]> lines = new ArrayList<>();
-            for (byte[] record : records(from)) {
-                lines.add(Records.stripTrailing(record));
+            try (Records.Reader reader = Records.open(from);
+                    Records.Writer writer = Records.create(to.path(), null, 0, true)) {
+                for (byte[] record = reader.next(); record != null; record = reader.next()) {
+                    writer.write(Records.stripTrailing(record));
+                }
             }
-            Records.write(to.path(), lines, null, 0, true);
             return 0;
         }
         boolean outputFormat = to.recordFormat() != null || to.recordLength() > 0;
         String format = to.recordFormat() != null ? to.recordFormat() : from.recordFormat();
         int length = to.recordLength() > 0 ? to.recordLength() : from.recordLength();
         if (!outputFormat && from.recordFormat() == null && from.kind() == AllocatedDd.Kind.DATASET) {
-            byte[] data = Files.readAllBytes(from.path());
-            Files.write(to.path(), data, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                    to.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+            try (OutputStream out = Files.newOutputStream(to.path(), StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    to.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING)) {
+                Files.copy(from.path(), out);
+            }
             return 0;
         }
-        Records.write(to.path(), records(from), format, length, to.append());
+        try (Records.Reader reader = Records.open(from);
+                Records.Writer writer = Records.create(to.path(), format, length, to.append())) {
+            Records.copy(reader, writer);
+        }
         if (Records.family(format, length) != 'L') {
             context.setRecordAttributes("SYSUT2", format, length);
         }
         return 0;
     }
 
-    private static List<byte[]> records(AllocatedDd dd) throws IOException {
-        if (dd.dummy()) {
-            return List.of();
-        }
-        return Records.read(dd.path(), dd.recordFormat(), dd.recordLength());
-    }
-
     private static boolean hasStatements(AllocatedDd sysin) throws IOException {
-        Path path = sysin.path();
-        for (byte[] record : Records.read(path, sysin.recordFormat(), sysin.recordLength())) {
-            if (Records.stripTrailing(record).length > 0) {
-                return true;
+        try (Records.Reader reader = Records.open(sysin)) {
+            for (byte[] record = reader.next(); record != null; record = reader.next()) {
+                if (Records.stripTrailing(record).length > 0) {
+                    return true;
+                }
             }
         }
         return false;

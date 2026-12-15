@@ -21,8 +21,8 @@ import com.github.naofum.jcobol.runtime.CobolProgram;
 import com.github.naofum.jcobol.runtime.CobolRuntime;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -88,7 +88,8 @@ public final class CobolProgramLauncher implements ProgramLauncher {
         }
         String parm = context.parm();
         CobolRuntime.setCommandLine(parm.isEmpty() ? new String[0] : new String[] {parm});
-        CobolRuntime.setIn(new ByteArrayInputStream(input(context)));
+        InputStream in = input(context);
+        CobolRuntime.setIn(in);
         OutputStream target = output(context);
         PrintStream display = new PrintStream(target, true, StandardCharsets.UTF_8);
         CobolRuntime.setOut(display);
@@ -102,6 +103,7 @@ public final class CobolProgramLauncher implements ProgramLauncher {
                     "COBOL program " + name + " ended abnormally", e);
         } finally {
             display.flush();
+            in.close();
             CobolRuntime.setCommandLine();
             CobolRuntime.setCallClassLoader(null);
             if (target != context.display()) {
@@ -120,24 +122,74 @@ public final class CobolProgramLauncher implements ProgramLauncher {
         return result;
     }
 
-    /** SYSIN records as lines for {@code ACCEPT}. */
-    private static byte[] input(StepContext context) throws IOException {
+    /** SYSIN records as UTF-8 lines for {@code ACCEPT}, read as the program accepts them. */
+    private static InputStream input(StepContext context) throws IOException {
         Optional<AllocatedDd> sysin = context.dd("SYSIN");
         if (sysin.isEmpty() || sysin.get().dummy()) {
-            return new byte[0];
+            return InputStream.nullInputStream();
         }
         AllocatedDd dd = sysin.get();
-        StringBuilder text = new StringBuilder();
         if (dd.lines() != null) {
+            StringBuilder text = new StringBuilder();
             dd.lines().forEach(line -> text.append(line).append('\n'));
-        } else {
-            for (byte[] record : Records.read(dd.path(), dd.recordFormat(), dd.recordLength())) {
-                text.append(new String(record, context.dataCharset())).append('\n');
-            }
+            return new ByteArrayInputStream(text.toString().getBytes(StandardCharsets.UTF_8));
         }
-        return text.toString().getBytes(StandardCharsets.UTF_8);
+        return new LineStream(Records.open(dd), context.dataCharset());
     }
 
+    /** Presents records as text lines, converted from the data encoding to UTF-8, one record at a time. */
+    private static final class LineStream extends InputStream {
+        private final Records.Reader reader;
+        private final java.nio.charset.Charset charset;
+        private byte[] line = new byte[0];
+        private int position;
+        private boolean done;
+
+        LineStream(Records.Reader reader, java.nio.charset.Charset charset) {
+            this.reader = reader;
+            this.charset = charset;
+        }
+
+        private boolean fill() throws IOException {
+            while (position >= line.length) {
+                if (done) {
+                    return false;
+                }
+                byte[] record = reader.next();
+                if (record == null) {
+                    done = true;
+                    return false;
+                }
+                line = (new String(record, charset) + "\n").getBytes(StandardCharsets.UTF_8);
+                position = 0;
+            }
+            return true;
+        }
+
+        @Override
+        public int read() throws IOException {
+            return fill() ? line[position++] & 0xFF : -1;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (length == 0) {
+                return 0;
+            }
+            if (!fill()) {
+                return -1;
+            }
+            int count = Math.min(length, line.length - position);
+            System.arraycopy(line, position, buffer, offset, count);
+            position += count;
+            return count;
+        }
+
+        @Override
+        public void close() throws IOException {
+            reader.close();
+        }
+    }
     /** The {@code SYSOUT} DD for {@code DISPLAY}, or the step's default display output. */
     private static OutputStream output(StepContext context) throws IOException {
         Optional<AllocatedDd> sysout = context.dd("SYSOUT");
@@ -146,7 +198,7 @@ public final class CobolProgramLauncher implements ProgramLauncher {
         }
         AllocatedDd dd = sysout.get();
         if (dd.dummy()) {
-            return new ByteArrayOutputStream();
+            return OutputStream.nullOutputStream();
         }
         return Files.newOutputStream(dd.path(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                 dd.append() || dd.kind() == AllocatedDd.Kind.SYSOUT

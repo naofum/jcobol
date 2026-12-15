@@ -26,6 +26,7 @@ import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -50,6 +51,10 @@ import java.util.TreeMap;
 final class Sort implements StepProgram {
 
     private static final int ERROR = 16;
+
+    /** System property with the memory for records in a sort, such as {@code 256M}. */
+    static final String MEMORY_PROPERTY = "jcobol.sort.memory";
+    private static final long DEFAULT_MEMORY = 64L * 1024 * 1024;
     private static final int RDW = 4;
     private static final Set<String> FORMATS = Set.of("CH", "BI", "ZD", "PD", "FI", "AQ", "AC");
     private static final Set<String> OPERATORS = Set.of("EQ", "NE", "GT", "GE", "LT", "LE");
@@ -82,10 +87,19 @@ final class Sort implements StepProgram {
     /** One OUTFIL group. */
     private static final class OutFile {
         private final List<String> ddNames = new ArrayList<>();
+        private final List<Output> outputs = new ArrayList<>();
         private Condition include;
         private boolean save;
         private List<Item> build;
-        private int count;
+        private long count;
+
+        void write(byte[] record) throws IOException {
+            byte[] output = build == null ? record : build(build, record);
+            count++;
+            for (Output target : outputs) {
+                target.write(output);
+            }
+        }
     }
 
     /** The parsed control statements. */
@@ -166,79 +180,198 @@ final class Sort implements StepProgram {
         messages.add("ICE201I 0 RECORD TYPE IS " + (variable ? "V" : "F") + " - DATA STARTS IN POSITION "
                 + (variable ? RDW + 1 : 1));
 
-        List<byte[]> records = new ArrayList<>();
-        long read = 0;
-        for (AllocatedDd input : inputs) {
-            if (input.dummy()) {
-                continue;
-            }
-            for (byte[] record : Records.read(input.path(), input.recordFormat(), input.recordLength())) {
-                read++;
-                if (read <= control.skip) {
-                    continue;
-                }
-                if (read - control.skip > control.stopAfter) {
-                    break;
-                }
-                records.add(variable ? withRdw(record) : record);
-            }
-        }
-        long in = records.size();
-        if (control.include != null) {
-            records.removeIf(record -> !control.include.test(record));
-        }
-        if (control.inrec != null) {
-            records.replaceAll(record -> build(control.inrec, record));
-        }
-        if (!control.copy) {
-            records.sort(comparator(control.sortFields));
-        }
-        int deleted = 0;
-        if (control.sumNone || control.sumFields != null) {
-            int before = records.size();
-            records = sum(records, control);
-            deleted = before - records.size();
-        }
-        if (control.outrec != null) {
-            records.replaceAll(record -> build(control.outrec, record));
-        }
-        if (variable) {
-            records.replaceAll(record -> Arrays.copyOfRange(record, Math.min(RDW, record.length), record.length));
-        }
-
-        if (control.outFiles.isEmpty()) {
-            AllocatedDd sortout = context.dd("SORTOUT")
-                    .orElseThrow(() -> new SortError("ICE056A 0 SORTOUT NOT DEFINED"));
-            write(context, sortout, records, format, length, control.outrec != null || control.inrec != null);
-        } else {
-            List<byte[]> saved = new ArrayList<>(records);
-            for (OutFile outFile : control.outFiles) {
-                if (!outFile.save) {
-                    List<byte[]> selected = new ArrayList<>();
-                    for (byte[] record : records) {
-                        if (outFile.include == null || outFile.include.test(record)) {
-                            selected.add(record);
-                            saved.remove(record);
-                        }
+        Counts counts = new Counts();
+        boolean reformatted = control.outrec != null || control.inrec != null;
+        List<Output> outputs = new ArrayList<>();
+        try {
+            if (control.outFiles.isEmpty()) {
+                AllocatedDd sortout = context.dd("SORTOUT")
+                        .orElseThrow(() -> new SortError("ICE056A 0 SORTOUT NOT DEFINED"));
+                outputs.add(new Output(context, sortout, format, length, reformatted));
+            } else {
+                for (OutFile outFile : control.outFiles) {
+                    for (String ddName : outFile.ddNames) {
+                        AllocatedDd dd = context.dd(ddName)
+                                .orElseThrow(() -> new SortError("ICE056A 0 " + ddName + " NOT DEFINED"));
+                        Output output = new Output(context, dd, format, length,
+                                reformatted || outFile.build != null);
+                        outFile.outputs.add(output);
+                        outputs.add(output);
                     }
-                    writeOutFile(context, outFile, selected, format, length, control);
                 }
             }
-            for (OutFile outFile : control.outFiles) {
-                if (outFile.save) {
-                    writeOutFile(context, outFile, saved, format, length, control);
+            int workFiles = 0;
+            SortStreams.Source ordered;
+            if (control.merge && !control.copy) {
+                List<SortStreams.Source> sources = new ArrayList<>();
+                for (AllocatedDd input : inputs) {
+                    sources.add(input(List.of(input), control, variable, counts));
+                }
+                ordered = SortStreams.merge(sources, comparator(control.sortFields));
+            } else if (control.copy) {
+                ordered = input(inputs, control, variable, counts);
+            } else {
+                Path work = workDirectory(context);
+                SortStreams.Sorted sorted = SortStreams.sort(input(inputs, control, variable, counts),
+                        comparator(control.sortFields), memoryLimit(), work);
+                ordered = sorted.source();
+                workFiles = sorted.workFiles();
+            }
+            try (SortStreams.Source source = control.sumNone || control.sumFields != null
+                    ? sum(ordered, control, counts) : ordered) {
+                for (byte[] record = source.next(); record != null; record = source.next()) {
+                    if (control.outrec != null) {
+                        record = build(control.outrec, record);
+                    }
+                    if (variable) {
+                        record = Arrays.copyOfRange(record, Math.min(RDW, record.length), record.length);
+                    }
+                    counts.out++;
+                    distribute(record, control, outputs);
                 }
             }
+            for (Output output : outputs) {
+                output.close();
+            }
+            outputs.clear();
+            if (workFiles > 0) {
+                messages.add("JCB010I SORT USED " + workFiles + " WORK FILES");
+            }
+        } finally {
+            for (Output output : outputs) {
+                output.abandon();
+            }
         }
-        if (deleted > 0) {
-            messages.add("ICE055I 0 INSERT 0, DELETE " + deleted);
+        if (counts.deleted > 0) {
+            messages.add("ICE055I 0 INSERT 0, DELETE " + counts.deleted);
         }
-        messages.add("ICE054I 0 RECORDS - IN: " + in + ", OUT: " + records.size());
+        messages.add("ICE054I 0 RECORDS - IN: " + counts.in + ", OUT: " + counts.out);
         for (OutFile outFile : control.outFiles) {
             messages.add("ICE227I 0 " + String.join(",", outFile.ddNames) + " : RECORDS OUT " + outFile.count);
         }
         messages.add("ICE052I 0 END OF DFSORT");
         return 0;
+    }
+
+    /** Record counts for the messages. */
+    private static final class Counts {
+        private long in;
+        private long out;
+        private long deleted;
+    }
+
+    /**
+     * The memory for records in a sort: {@code jcobol.sort.memory} bytes ({@code K}/{@code M}/{@code G}),
+     * by default 64 MiB or a quarter of the maximum heap, whichever is smaller.
+     */
+    static long memoryLimit() {
+        String value = System.getProperty(MEMORY_PROPERTY, "").strip().toUpperCase(Locale.ROOT);
+        if (value.isEmpty()) {
+            return defaultMemory();
+        }
+        long unit = switch (value.charAt(value.length() - 1)) {
+            case 'K' -> 1024L;
+            case 'M' -> 1024L * 1024;
+            case 'G' -> 1024L * 1024 * 1024;
+            default -> 1;
+        };
+        String digits = unit == 1 ? value : value.substring(0, value.length() - 1);
+        try {
+            return Math.max(1, Long.parseLong(digits.strip()) * unit);
+        } catch (NumberFormatException e) {
+            return defaultMemory();
+        }
+    }
+
+    private static long defaultMemory() {
+        return Math.min(DEFAULT_MEMORY, Runtime.getRuntime().maxMemory() / 4);
+    }
+
+    private static Path workDirectory(StepContext context) throws IOException {
+        if (context.workDirectory() != null) {
+            Path work = context.workDirectory().resolve("sortwork");
+            Files.createDirectories(work);
+            return work;
+        }
+        return Files.createTempDirectory("jcobol-sort");
+    }
+
+    /**
+     * The input records after {@code SKIPREC}, {@code INCLUDE}/{@code OMIT}, {@code STOPAFT}, and
+     * {@code INREC}, with the RDW positions for variable records.
+     */
+    private static SortStreams.Source input(List<AllocatedDd> inputs, Control control, boolean variable,
+            Counts counts) {
+        return new SortStreams.Source() {
+            private int index;
+            private Records.Reader reader;
+            private long read;
+            private long accepted;
+
+            @Override
+            public byte[] next() throws IOException {
+                while (true) {
+                    if (accepted >= control.stopAfter) {
+                        return null;
+                    }
+                    if (reader == null) {
+                        if (index >= inputs.size()) {
+                            return null;
+                        }
+                        reader = Records.open(inputs.get(index++));
+                    }
+                    byte[] record = reader.next();
+                    if (record == null) {
+                        reader.close();
+                        reader = null;
+                        continue;
+                    }
+                    read++;
+                    if (read <= control.skip) {
+                        continue;
+                    }
+                    if (variable) {
+                        record = withRdw(record);
+                    }
+                    counts.in++;
+                    if (control.include != null && !control.include.test(record)) {
+                        continue;
+                    }
+                    accepted++;
+                    return control.inrec != null ? build(control.inrec, record) : record;
+                }
+            }
+
+            @Override
+            public void close() throws IOException {
+                if (reader != null) {
+                    reader.close();
+                    reader = null;
+                }
+            }
+        };
+    }
+
+    /** Writes a record to the OUTFIL groups (SAVE receives records no other group took), or SORTOUT. */
+    private static void distribute(byte[] record, Control control, List<Output> outputs) throws IOException {
+        if (control.outFiles.isEmpty()) {
+            outputs.get(0).write(record);
+            return;
+        }
+        boolean taken = false;
+        for (OutFile outFile : control.outFiles) {
+            if (!outFile.save && (outFile.include == null || outFile.include.test(record))) {
+                outFile.write(record);
+                taken = true;
+            }
+        }
+        if (!taken) {
+            for (OutFile outFile : control.outFiles) {
+                if (outFile.save) {
+                    outFile.write(record);
+                }
+            }
+        }
     }
 
     private static byte[] withRdw(byte[] data) {
@@ -250,50 +383,110 @@ final class Sort implements StepProgram {
         return result;
     }
 
-    private void writeOutFile(StepContext context, OutFile outFile, List<byte[]> records, String format,
-            int length, Control control) throws IOException, SortError {
-        List<byte[]> output = records;
-        if (outFile.build != null) {
-            output = new ArrayList<>();
-            for (byte[] record : records) {
-                output.add(build(outFile.build, record));
+    /**
+     * One output DD. Records are written as they come. When the record length of a reformatted
+     * fixed-length output is not coded, records go to a work file first and are written with the
+     * length of the longest record at the end.
+     */
+    private static final class Output {
+        private final StepContext context;
+        private final AllocatedDd dd;
+        private String format;
+        private int length;
+        private final Records.Writer writer;
+        private final Path pending;
+        private final java.io.DataOutputStream pendingOut;
+        private int longest;
+
+        Output(StepContext context, AllocatedDd dd, String inputFormat, int inputLength, boolean reformatted)
+                throws IOException {
+            this.context = context;
+            this.dd = dd;
+            Records.Writer created = null;
+            Path waiting = null;
+            java.io.DataOutputStream waitingOut = null;
+            if (dd.dummy()) {
+                format = null;
+            } else if (dd.kind() == AllocatedDd.Kind.SYSOUT) {
+                created = Records.create(dd.path(), null, 0, true);
+            } else {
+                format = dd.recordFormat();
+                length = dd.recordLength();
+                boolean coded = format != null || length > 0;
+                if (!coded) {
+                    format = inputFormat;
+                    length = inputLength;
+                }
+                if (!coded && reformatted && Records.family(format, length) == 'F') {
+                    waiting = Files.createTempFile(workDirectory(context), "sortout", ".tmp");
+                    waitingOut = new java.io.DataOutputStream(new java.io.BufferedOutputStream(
+                            Files.newOutputStream(waiting)));
+                    longest = 0;
+                } else {
+                    created = Records.create(dd.path(), format, length, dd.append());
+                    if (!coded && Records.family(format, length) != 'L') {
+                        context.setRecordAttributes(dd.name(), format, length);
+                    }
+                }
+            }
+            this.writer = created;
+            this.pending = waiting;
+            this.pendingOut = waitingOut;
+        }
+
+        void write(byte[] record) throws IOException {
+            if (writer != null) {
+                writer.write(dd.kind() == AllocatedDd.Kind.SYSOUT ? Records.stripTrailing(record) : record);
+            } else if (pendingOut != null) {
+                pendingOut.writeInt(record.length);
+                pendingOut.write(record);
+                longest = Math.max(longest, record.length);
             }
         }
-        outFile.count = output.size();
-        boolean reformatted = outFile.build != null || control.outrec != null || control.inrec != null;
-        for (String ddName : outFile.ddNames) {
-            AllocatedDd dd = context.dd(ddName)
-                    .orElseThrow(() -> new SortError("ICE056A 0 " + ddName + " NOT DEFINED"));
-            write(context, dd, output, format, length, reformatted);
+
+        void close() throws IOException {
+            if (writer != null) {
+                writer.close();
+                return;
+            }
+            if (pendingOut == null) {
+                return;
+            }
+            pendingOut.close();
+            int fixed = longest > 0 ? longest : length;
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(
+                    Files.newInputStream(pending)));
+                    Records.Writer out = Records.create(dd.path(), format, fixed, dd.append())) {
+                while (true) {
+                    int size;
+                    try {
+                        size = in.readInt();
+                    } catch (java.io.EOFException e) {
+                        break;
+                    }
+                    out.write(in.readNBytes(size));
+                }
+            } finally {
+                Files.deleteIfExists(pending);
+            }
+            context.setRecordAttributes(dd.name(), format, fixed);
+        }
+
+        /** Releases files after a failure. */
+        void abandon() {
+            try {
+                if (writer != null) {
+                    writer.close();
+                }
+                if (pendingOut != null) {
+                    pendingOut.close();
+                    Files.deleteIfExists(pending);
+                }
+            } catch (IOException ignored) {
+                // The step has already failed.
+            }
         }
     }
-
-    private void write(StepContext context, AllocatedDd dd, List<byte[]> records, String inputFormat,
-            int inputLength, boolean reformatted) throws IOException {
-        if (dd.dummy()) {
-            return;
-        }
-        if (dd.kind() == AllocatedDd.Kind.SYSOUT) {
-            List<byte[]> lines = new ArrayList<>();
-            records.forEach(record -> lines.add(Records.stripTrailing(record)));
-            Records.write(dd.path(), lines, null, 0, true);
-            return;
-        }
-        String format = dd.recordFormat();
-        int length = dd.recordLength();
-        if (format == null && length <= 0) {
-            format = inputFormat;
-            length = inputLength;
-            if (reformatted && Records.family(format, length) == 'F') {
-                length = records.stream().mapToInt(record -> record.length).max().orElse(length);
-            }
-            if (Records.family(format, length) != 'L') {
-                context.setRecordAttributes(dd.name(), format, length);
-            }
-        }
-        Records.write(dd.path(), records, format, length, dd.append());
-    }
-
     // Statements --------------------------------------------------------------------------
 
     /** Joins continuation lines; a statement continues after a trailing comma. */
@@ -562,31 +755,58 @@ final class Sort implements StepProgram {
         return result;
     }
 
-    private static List<byte[]> sum(List<byte[]> records, Control control) {
-        List<byte[]> result = new ArrayList<>();
+    /** Keeps the first record of each key; with {@code SUM FIELDS}, adds the fields of the others to it. */
+    private static SortStreams.Source sum(SortStreams.Source source, Control control, Counts counts) {
         Comparator<byte[]> keys = comparator(control.sortFields == null ? List.of() : control.sortFields);
-        byte[] current = null;
-        for (byte[] record : records) {
-            if (current != null && keys.compare(current, record) == 0) {
-                if (control.sumFields != null) {
-                    for (Field field : control.sumFields) {
-                        BigInteger total = SortNumbers.decode(field(current, field.offset(), field.length()),
-                                field.format()).add(SortNumbers.decode(
-                                        field(record, field.offset(), field.length()), field.format()));
-                        byte[] encoded = SortNumbers.encode(total, field.length(), field.format());
-                        if (field.offset() + field.length() <= current.length) {
-                            System.arraycopy(encoded, 0, current, field.offset(), field.length());
-                        }
+        return new SortStreams.Source() {
+            private byte[] pending;
+            private boolean started;
+
+            @Override
+            public byte[] next() throws IOException {
+                if (!started) {
+                    started = true;
+                    byte[] first = source.next();
+                    pending = first == null ? null : first.clone();
+                }
+                byte[] current = pending;
+                if (current == null) {
+                    return null;
+                }
+                while (true) {
+                    byte[] record = source.next();
+                    if (record == null) {
+                        pending = null;
+                        return current;
+                    }
+                    if (keys.compare(current, record) != 0) {
+                        pending = record.clone();
+                        return current;
+                    }
+                    counts.deleted++;
+                    if (control.sumFields != null) {
+                        add(current, record, control.sumFields);
                     }
                 }
-                continue;
             }
-            current = record.clone();
-            result.add(current);
-        }
-        return result;
+
+            @Override
+            public void close() throws IOException {
+                source.close();
+            }
+        };
     }
 
+    private static void add(byte[] current, byte[] record, List<Field> fields) {
+        for (Field field : fields) {
+            BigInteger total = SortNumbers.decode(field(current, field.offset(), field.length()), field.format())
+                    .add(SortNumbers.decode(field(record, field.offset(), field.length()), field.format()));
+            byte[] encoded = SortNumbers.encode(total, field.length(), field.format());
+            if (field.offset() + field.length() <= current.length) {
+                System.arraycopy(encoded, 0, current, field.offset(), field.length());
+            }
+        }
+    }
     // INCLUDE and OMIT conditions ---------------------------------------------------------
 
     private static Condition condition(String text, String defaultFormat, Charset charset) throws SortError {

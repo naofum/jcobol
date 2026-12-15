@@ -161,6 +161,81 @@ class SortAndIdcamsTest {
     }
 
     @Test
+    void sortsWithWorkFilesWhenRecordsExceedTheMemoryLimit() throws IOException {
+        StringBuilder data = new StringBuilder();
+        List<String> expected = new ArrayList<>();
+        int count = 300;
+        for (int index = 0; index < count; index++) {
+            int key = (index * 37) % 50;
+            String record = String.format("%04d SEQ%05d", key, index);
+            data.append(record).append('\n');
+            expected.add(record);
+        }
+        expected.sort(java.util.Comparator.comparing(record -> record.substring(0, 4)));
+        String previous = System.getProperty(Sort.MEMORY_PROPERTY);
+        System.setProperty(Sort.MEMORY_PROPERTY, "100");
+        try {
+            JobResult result = run("//MYJOB JOB",
+                    "//S1 EXEC PGM=SORT",
+                    "//SYSOUT   DD SYSOUT=*",
+                    "//SORTIN   DD *",
+                    data + "/*",
+                    "//SORTOUT  DD SYSOUT=*",
+                    "//SYSIN    DD *",
+                    " SORT FIELDS=(1,4,CH,A)",
+                    "/*",
+                    "//S2 EXEC PGM=SORT",
+                    "//SYSOUT   DD SYSOUT=*",
+                    "//SORTIN   DD *",
+                    data + "/*",
+                    "//SORTOUT  DD SYSOUT=*",
+                    "//SYSIN    DD *",
+                    " SORT FIELDS=(1,4,CH,D)",
+                    " SUM FIELDS=NONE",
+                    "/*");
+
+            assertThat(spool(result, "S1.SORTOUT")).containsExactlyElementsOf(expected);
+            assertThat(spool(result, "S1.SYSOUT"))
+                    .anyMatch(line -> line.startsWith("JCB010I SORT USED ") && line.endsWith(" WORK FILES"))
+                    .contains("ICE054I 0 RECORDS - IN: " + count + ", OUT: " + count);
+            List<String> summed = spool(result, "S2.SORTOUT");
+            assertThat(summed).hasSize(50);
+            assertThat(summed.get(0)).startsWith("0049 SEQ");
+            assertThat(summed.get(49)).isEqualTo("0000 SEQ00000");
+            assertThat(spool(result, "S2.SYSOUT")).contains("ICE055I 0 INSERT 0, DELETE " + (count - 50));
+            assertThat(result.directory().resolve("temp")).doesNotExist();
+        } finally {
+            if (previous == null) {
+                System.clearProperty(Sort.MEMORY_PROPERTY);
+            } else {
+                System.setProperty(Sort.MEMORY_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
+    void reformatsFixedOutputToTheLongestRecordWithoutDcb() throws IOException {
+        JobResult result = run("//MYJOB JOB",
+                "//S1 EXEC PGM=SORT",
+                "//SYSOUT   DD SYSOUT=*",
+                "//SORTIN   DD *",
+                DATA,
+                "//SORTOUT  DD DSN=MY.OUT,DISP=(NEW,CATLG)",
+                "//SYSIN    DD *",
+                " SORT FIELDS=(1,4,CH,A)",
+                " OUTREC FIELDS=(6,8)",
+                "/*",
+                "//S2 EXEC PGM=IEBGENER",
+                "//SYSIN    DD DUMMY",
+                "//SYSUT1   DD DSN=MY.OUT,DISP=SHR",
+                "//         DD DSN=MY.OUT,DISP=SHR",
+                "//SYSUT2   DD SYSOUT=*");
+
+        assertThat(Files.size(directory.resolve("datasets").resolve("MY.OUT"))).isEqualTo(4 * 8);
+        assertThat(spool(result, "S2.SYSUT2")).hasSize(8).startsWith("ALPHA", "ALPHA2");
+    }
+
+    @Test
     void decodesPackedAndZonedNumbers() {
         assertThat(SortNumbers.decode(new byte[] {0x12, 0x3D}, "PD")).hasToString("-123");
         assertThat(SortNumbers.encode(new java.math.BigInteger("-123"), 2, "PD")).containsExactly(0x12, 0x3D);
