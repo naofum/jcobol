@@ -761,7 +761,15 @@ public final class CobolRuntime {
 
     private static CobolProgram instantiate(String className, ClassLoader loader)
             throws ClassNotFoundException {
-        Class<?> type = Class.forName(className, true, loader);
+        Class<?> type;
+        try {
+            type = Class.forName(className, true, loader);
+        } catch (ExceptionInInitializerError e) {
+            if (e.getCause() instanceof CobolVersionException version) {
+                throw version;
+            }
+            throw e;
+        }
         if (!CobolProgram.class.isAssignableFrom(type)) {
             throw new IllegalArgumentException(className + " does not implement CobolProgram");
         }

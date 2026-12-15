@@ -24,3 +24,11 @@ dependencies {
     testImplementation(libs.assertj.core)
     testImplementation(libs.h2)
 }
+
+tasks.processResources {
+    val version = project.version.toString()
+    inputs.property("version", version)
+    filesMatching("**/jcobol-version.properties") {
+        expand("version" to version)
+    }
+}

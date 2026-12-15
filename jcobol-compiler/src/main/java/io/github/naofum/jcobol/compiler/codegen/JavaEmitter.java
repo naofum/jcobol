@@ -143,6 +143,13 @@ public final class JavaEmitter {
         source.append("import java.math.RoundingMode;\n\n");
         source.append("/** Generated from COBOL PROGRAM-ID ").append(program.programId()).append(". */\n");
         source.append("public class ").append(className).append(" extends AbstractCobolProgram {\n\n");
+        source.append("    /** JCOBOL version that generated this class; the runtime must be the same version. */\n");
+        source.append("    public static final String __JCOBOL_VERSION = ")
+                .append(quote(io.github.naofum.jcobol.compiler.JcobolCompiler.VERSION)).append(";\n\n");
+        source.append("    static {\n");
+        source.append("        CobolVersion.check(__JCOBOL_VERSION, ")
+                .append(quote(program.programId())).append(");\n");
+        source.append("    }\n\n");
 
         for (Ast.DataItem item : declaredItems()) {
             if (item.elementary()

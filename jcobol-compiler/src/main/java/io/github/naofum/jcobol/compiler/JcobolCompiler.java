@@ -45,6 +45,13 @@ import java.util.Set;
  */
 public final class JcobolCompiler {
 
+    /**
+     * The JCOBOL version of this compiler. Generated programs record it and run only with the
+     * runtime of the same version.
+     */
+    public static final String VERSION = io.github.naofum.jcobol.runtime.CobolVersion.read(
+            JcobolCompiler.class, "jcobol-version.properties");
+
     /** Returns the generated Java class name for a PROGRAM-ID. */
     public static String generatedClassName(String programId) {
         String className = programId.toUpperCase(Locale.ROOT)

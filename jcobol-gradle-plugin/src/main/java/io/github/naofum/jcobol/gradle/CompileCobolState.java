@@ -43,7 +43,8 @@ import java.util.stream.Stream;
  */
 final class CompileCobolState {
 
-    private static final String VERSION = "2";
+    /** State format and compiler version: a new compiler version recompiles every source. */
+    private static final String VERSION = "3:" + io.github.naofum.jcobol.compiler.JcobolCompiler.VERSION;
     private static final String MANIFEST = "manifest.properties";
 
     /** Output files produced by compiling one source file. */
