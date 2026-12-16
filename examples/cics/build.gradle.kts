@@ -24,8 +24,8 @@ plugins {
 }
 
 dependencies {
-    implementation("io.github.naofum:jcobol-cics-servlet:0.2.0-SNAPSHOT")
-    implementation("io.github.naofum:jcobol-runtime:0.2.0-SNAPSHOT")
+    implementation("io.github.naofum:jcobol-cics-servlet:0.2.0")
+    implementation("io.github.naofum:jcobol-runtime:0.2.0")
     implementation("org.eclipse.jetty:jetty-server:12.1.15")
     implementation("org.eclipse.jetty.ee11:jetty-ee11-servlet:12.1.15")
     implementation("jakarta.servlet:jakarta.servlet-api:6.1.0")

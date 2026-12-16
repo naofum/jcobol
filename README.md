@@ -4,7 +4,7 @@
 
 The project is aimed at practical migration of batch and CICS-style workloads, not at complete COBOL or CICS compatibility. It is an early-stage implementation and should not be treated as production-ready.
 
-> JCOBOL is published to Maven Central as `io.github.naofum:jcobol-<module>` (latest: `0.1.0`), with the Gradle plugin `io.github.naofum.jcobol`. The CLI is attached to the [GitHub releases](https://github.com/naofum/jcobol/releases). See [Installation](#installation).
+> JCOBOL is published to Maven Central as `io.github.naofum:jcobol-<module>` (latest: `0.2.0`), with the Gradle plugin `io.github.naofum.jcobol`. The CLI is attached to the [GitHub releases](https://github.com/naofum/jcobol/releases). See [Installation](#installation).
 >
 > This is an independent project and is not affiliated with IBM or Oracle. CICS, DB2, and Oracle are trademarks of their respective owners; COBOL is a standardized language name.
 
@@ -68,7 +68,7 @@ pluginManagement {
 // build.gradle.kts
 plugins {
     java
-    id("io.github.naofum.jcobol") version "0.1.0"
+    id("io.github.naofum.jcobol") version "0.2.0"
 }
 
 repositories {
@@ -76,7 +76,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.naofum:jcobol-runtime:0.1.0")
+    implementation("io.github.naofum:jcobol-runtime:0.2.0")
 }
 ```
 
@@ -86,7 +86,7 @@ Maven, for the runtime of programs compiled elsewhere:
 <dependency>
     <groupId>io.github.naofum</groupId>
     <artifactId>jcobol-runtime</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -266,7 +266,7 @@ Main features:
 ```kotlin
 plugins {
     java
-    id("io.github.naofum.jcobol") version "0.1.0"
+    id("io.github.naofum.jcobol") version "0.2.0"
 }
 
 configure<io.github.naofum.jcobol.gradle.JcobolExtension> {

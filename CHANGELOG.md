@@ -4,7 +4,7 @@ All notable changes to JCOBOL are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [semantic versioning](https://semver.org/) (see [API and compatibility](docs/api.md)).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-16
 
 ### Added
 
@@ -49,4 +49,5 @@ All notable changes to JCOBOL are documented here. The format follows
 - Verification: NIST COBOL85 subset tests, GnuCOBOL differential tests, and JMH benchmarks.
 - Publishing to Maven Central under the group `io.github.naofum`.
 
+[0.2.0]: https://github.com/naofum/jcobol/releases/tag/v0.2.0
 [0.1.0]: https://github.com/naofum/jcobol/releases/tag/v0.1.0
