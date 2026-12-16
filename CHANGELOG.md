@@ -4,6 +4,8 @@ All notable changes to JCOBOL are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [semantic versioning](https://semver.org/) (see [API and compatibility](docs/api.md)).
 
+## [Unreleased]
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
